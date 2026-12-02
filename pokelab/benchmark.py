@@ -109,6 +109,70 @@ def summarize(rows):
     return summary
 
 
+def expected_results(records):
+    selected = [r for r in records if matches(r)]
+    projected = [project(r) for r in selected]
+    return {
+        "insert": len(records),
+        "find_all": records,
+        "find_filter": selected,
+        "find_projection": projected,
+        "find_sorted": sorted(projected, key=lambda r: (-r["level"], r["id"])),
+        "aggregate": aggregate(records),
+        "update_filter": len(selected),
+        "update_all": len(records),
+        "delete_filter": len(selected),
+    }
+
+
+def expected_state(records, operation):
+    state = deepcopy(records)
+    for record in state:
+        record["favorite"] = matches(record)
+        record["reviewed"] = operation != "update_filter"
+    if operation == "delete_filter":
+        state = [r for r in state if not matches(r)]
+    return state
+
+
+def store_operations(store, records):
+    return {
+        "insert": lambda: store.insert(records),
+        "find_all": lambda: store.find(),
+        "find_filter": lambda: store.find(filtered=True),
+        "find_projection": lambda: store.find(filtered=True, projection=True),
+        "find_sorted": lambda: store.find(filtered=True, projection=True, sort=True),
+        "aggregate": store.aggregate,
+        "update_filter": lambda: store.update(True),
+        "update_all": lambda: store.update(False),
+        "delete_filter": store.delete,
+    }
+
+
+def measure_variant(store, records, expected_hashes, plans):
+    """Run all operations on one fresh store; yield (operation, ms, value, digest)."""
+    store.reset()
+    for operation, action in store_operations(store, records).items():
+        if operation.startswith("find") or operation == "aggregate":
+            action()
+        started = perf_counter_ns()
+        value = action()
+        elapsed = (perf_counter_ns() - started) / 1_000_000
+        digest = fingerprint(value, operation == "find_sorted")
+        if digest != expected_hashes[operation]:
+            raise AssertionError(f"Result mismatch: {store.name}/{operation}")
+        if operation == "insert":
+            if fingerprint(store.find()) != expected_hashes["find_all"]:
+                raise AssertionError("Inserted state mismatch")
+            if plans is not None:
+                plans.append(store.explain())
+        if operation in ("update_filter", "update_all", "delete_filter"):
+            state = expected_state(records, operation)
+            if fingerprint(store.find()) != fingerprint(state):
+                raise AssertionError(f"State mismatch after {operation}")
+        yield operation, elapsed, value, digest
+
+
 def run(
     sizes=(100, 1000, 100000), repeats=3, variants=VARIANTS, seed=42, progress=None
 ):
@@ -164,25 +228,9 @@ def run(
         with tempfile.TemporaryDirectory(prefix="pokelab-") as temp:
             for size in sizes:
                 records = generate(size, seed)
-                selected = [r for r in records if matches(r)]
-                projected = [project(r) for r in selected]
-                sorted_projection = sorted(
-                    projected, key=lambda r: (-r["level"], r["id"])
-                )
-                expectations = {
-                    "insert": size,
-                    "find_all": records,
-                    "find_filter": selected,
-                    "find_projection": projected,
-                    "find_sorted": sorted_projection,
-                    "aggregate": aggregate(records),
-                    "update_filter": len(selected),
-                    "update_all": size,
-                    "delete_filter": len(selected),
-                }
                 expected_hashes = {
                     op: fingerprint(value, op == "find_sorted")
-                    for op, value in expectations.items()
+                    for op, value in expected_results(records).items()
                 }
                 for repetition in range(repeats):
                     order = variants.copy()
@@ -197,76 +245,14 @@ def run(
                             if variant == "sqlite"
                             else MongoStore(client, database, variant)
                         )
+                        plans = []
                         try:
-                            store.reset()  # DDL, index creation, connections and seed generation are excluded.
-                            operations = [
-                                ("insert", lambda: store.insert(records)),
-                                ("find_all", lambda: store.find()),
-                                ("find_filter", lambda: store.find(filtered=True)),
-                                (
-                                    "find_projection",
-                                    lambda: store.find(filtered=True, projection=True),
-                                ),
-                                (
-                                    "find_sorted",
-                                    lambda: store.find(
-                                        filtered=True, projection=True, sort=True
-                                    ),
-                                ),
-                                ("aggregate", store.aggregate),
-                                ("update_filter", lambda: store.update(True)),
-                                ("update_all", lambda: store.update(False)),
-                                ("delete_filter", store.delete),
-                            ]
-                            for operation, action in operations:
-                                if (
-                                    operation.startswith("find")
-                                    or operation == "aggregate"
-                                ):
-                                    action()  # Fully consumed unmeasured warmup, no mutation.
-                                started = perf_counter_ns()
-                                value = action()
-                                elapsed = (perf_counter_ns() - started) / 1_000_000
-                                digest = fingerprint(value, operation == "find_sorted")
-                                if digest != expected_hashes[operation]:
-                                    raise AssertionError(
-                                        f"Result mismatch: {variant}/{size}/{operation}"
-                                    )
-                                if operation == "insert":
-                                    if (
-                                        fingerprint(store.find())
-                                        != expected_hashes["find_all"]
-                                    ):
-                                        raise AssertionError("Inserted state mismatch")
-                                    if repetition == 0:
-                                        result["plans"].append(
-                                            {
-                                                "variant": variant,
-                                                "size": size,
-                                                "plan": store.explain(),
-                                            }
-                                        )
-                                if operation in (
-                                    "update_filter",
-                                    "update_all",
-                                    "delete_filter",
-                                ):
-                                    expected_state = deepcopy(records)
-                                    for record in expected_state:
-                                        record["favorite"] = matches(record)
-                                        record["reviewed"] = (
-                                            operation != "update_filter"
-                                        )
-                                    if operation == "delete_filter":
-                                        expected_state = [
-                                            r for r in expected_state if not matches(r)
-                                        ]
-                                    if fingerprint(store.find()) != fingerprint(
-                                        expected_state
-                                    ):
-                                        raise AssertionError(
-                                            f"State mismatch after {operation}"
-                                        )
+                            for operation, elapsed, value, digest in measure_variant(
+                                store,
+                                records,
+                                expected_hashes,
+                                plans if repetition == 0 else None,
+                            ):
                                 result["rows"].append(
                                     {
                                         "variant": variant,
@@ -292,7 +278,10 @@ def run(
                                             "operation": operation,
                                         }
                                     )
-                                del value
+                            result["plans"] += [
+                                {"variant": variant, "size": size, "plan": plan}
+                                for plan in plans
+                            ]
                             if (
                                 variant == "mongo_schema"
                                 and repetition == 0
@@ -304,9 +293,7 @@ def run(
                         finally:
                             store.close()
                             if variant != "sqlite":
-                                client.drop_database(
-                                    database
-                                )  # Only this run's unique temporary namespace.
+                                client.drop_database(database)
         result["summary"] = summarize(result["rows"])
         result["status"] = "completed"
         return result

@@ -1,6 +1,6 @@
 # Ausgeführte Validierung
 
-Die folgende Referenzmessreihe und der ursprüngliche 24-Folien-Browsercheck stammen vom 1. Dezember. Die Erweiterung nach zoo-db vom 2. Dezember ist im abschließenden Abschnitt separat dokumentiert; die Präsentation enthält jetzt 27 Folien.
+Die folgende Referenzmessreihe und der ursprüngliche 24-Folien-Browsercheck stammen vom 1. Dezember. Das Benchmark-Labor vom 2. Dezember ist im abschließenden Abschnitt separat dokumentiert; die Präsentation enthält jetzt 27 Folien.
 
 ## Referenzlauf
 
@@ -110,9 +110,9 @@ Temporäre QA-Artefakte liegen lokal unter `.runtime/browser/` und sind bewusst 
 
 Der ursprüngliche Referenzlauf enthält keinen Cloudlauf, kein k6, keine Cold-Cache-Messung, keine Lastsimulation mit konkurrierenden Nutzern und kein produktives Deployment. Das neue Labor ergänzt k6 separat. Docker Compose ist als Startweg enthalten; hier wurde der Nix-Startweg tatsächlich benutzt, da der Docker-Socket in der Arbeitsumgebung nicht zugänglich war. Der Referenzlauf ist eine technische Funktions- und Laufzeitprüfung; organisatorische Abgabebedingungen und die abschließende Benotung kann er nicht nachweisen.
 
-## Erweiterung nach zoo-db · 2. Dezember 2026
+## Benchmark-Labor · 2. Dezember 2026
 
-Untersuchter Quellstand: `hannahfluch/zoo-db@27048804fe46984198e8448a6659e1eaff675d60`. Implementiert wurde das lokale Benchmark-Labor für die bestehenden PokéLab-Datenmodelle; Details in [`docs/benchmark-workbench.md`](docs/benchmark-workbench.md).
+Implementiert wurde das lokale Benchmark-Labor für die bestehenden PokéLab-Datenmodelle; Details in [`docs/benchmark-workbench.md`](docs/benchmark-workbench.md).
 
 ```bash
 RUN_MONGO_TESTS=1 RUN_HTTP_TESTS=1 RUN_K6_TESTS=1 python -m unittest discover -s tests -v

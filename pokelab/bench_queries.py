@@ -2,9 +2,9 @@
 
 import json
 
-FILTER = {"region": "Kanto", "level": {"$gte": 50}}
-PROJECT = {"_id": 0, "id": 1, "nickname": 1, "level": 1, "region": 1}
-WHERE = " WHERE region='Kanto' AND level>=50"
+from .stores import FILTER, PROJECTION, SQL_FILTER
+
+WHERE = " WHERE " + SQL_FILTER
 
 
 def expression(method, *args):
@@ -31,7 +31,7 @@ QUERIES = [
         "title": "Find · Filter & Projektion",
         "kind": "read",
         "sql": "SELECT id,nickname,level,region FROM captures" + WHERE + ";",
-        "mongo": expression("find", FILTER, PROJECT),
+        "mongo": expression("find", FILTER, PROJECTION),
     },
     {
         "id": "find_sorted",
@@ -40,7 +40,7 @@ QUERIES = [
         "sql": "SELECT id,nickname,level,region FROM captures"
         + WHERE
         + " ORDER BY level DESC,id ASC;",
-        "mongo": expression("find", FILTER, PROJECT) + ".sort({level: -1, id: 1})",
+        "mongo": expression("find", FILTER, PROJECTION) + ".sort({level: -1, id: 1})",
     },
     {
         "id": "find_related",

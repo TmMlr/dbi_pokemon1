@@ -1,11 +1,10 @@
-from copy import deepcopy
 import os
 from pathlib import Path
 import tempfile
 import unittest
 import uuid
 
-from pokelab.benchmark import fingerprint, run, schema_checks
+from pokelab.benchmark import run, schema_checks
 from pokelab.domain import aggregate, generate, make_capture, matches, project
 from pokelab.stores import MongoStore, SQLiteStore, mongo_client, VARIANTS
 

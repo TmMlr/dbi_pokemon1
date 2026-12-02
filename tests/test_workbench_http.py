@@ -1,6 +1,5 @@
 """Real k6 against an ephemeral HTTP server and dedicated database fixtures."""
 
-import hashlib
 import json
 import os
 from pathlib import Path

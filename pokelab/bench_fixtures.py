@@ -7,19 +7,25 @@ import tempfile
 import threading
 import uuid
 
-from .stores import MongoStore, SQLiteStore, VARIANTS, mongo_client
-
-INDEX = "region_level_id"
+from .stores import (
+    INDEX_KEYS,
+    INDEX_NAME,
+    MongoStore,
+    SQLiteStore,
+    VARIANTS,
+    mongo_client,
+)
 
 
 def index_enabled(store):
     if store.name == "sqlite":
         return bool(
             store.connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?", (INDEX,)
+                "SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
+                (INDEX_NAME,),
             ).fetchone()
         )
-    return INDEX in store.collection.index_information()
+    return INDEX_NAME in store.collection.index_information()
 
 
 def set_index(store, enabled):
@@ -31,11 +37,9 @@ def set_index(store, enabled):
         )
         store.connection.commit()
     elif enabled:
-        store.collection.create_index(
-            [("region", 1), ("level", -1), ("id", 1)], name=INDEX
-        )
+        store.collection.create_index(INDEX_KEYS, name=INDEX_NAME)
     elif index_enabled(store):
-        store.collection.drop_index(INDEX)
+        store.collection.drop_index(INDEX_NAME)
 
 
 def clear(store):
@@ -85,14 +89,7 @@ class Fixtures:
         try:
             with self.lock:
                 if target not in self.ready:
-                    exists = (
-                        store.connection.execute(
-                            "SELECT 1 FROM sqlite_master WHERE name='captures'"
-                        ).fetchone()
-                        if target == "sqlite"
-                        else "captures" in store.db.list_collection_names()
-                    )
-                    if not exists:
+                    if not store.has_schema():
                         store.reset()
                     self.ready.add(target)
             yield store

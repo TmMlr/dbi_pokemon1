@@ -1,6 +1,6 @@
-# Benchmark-Labor nach zoo-db
+# Benchmark-Labor
 
-Das neue Labor unter **<http://127.0.0.1:8000/benchmark>** überträgt den lokalen Benchmark-Workflow von [hannahfluch/zoo-db](https://github.com/hannahfluch/zoo-db/tree/27048804fe46984198e8448a6659e1eaff675d60) auf PokéLabs Python-, SQLite- und MongoDB-Modelle. Untersucht wurde Commit `27048804fe46984198e8448a6659e1eaff675d60`, insbesondere `backend/src/benchmark.ts`, die Abfragen, Statistik und k6-Dateien sowie das Benchmark-Frontend. Die Implementierung hier ist eine eigenständige Anpassung dieses Funktionsumfangs.
+Das Labor unter **<http://127.0.0.1:8000/benchmark>** misst native SQL- und Mongo-Abfragen auf PokéLabs SQLite- und MongoDB-Modellen. Inspiriert von [hannahfluch/zoo-db](https://github.com/hannahfluch/zoo-db).
 
 ## Bedienung
 
@@ -10,35 +10,13 @@ Das neue Labor unter **<http://127.0.0.1:8000/benchmark>** überträgt den lokal
 4. Einzelabfragen ausführen, SQL/Mongo-Editoren ausprobieren oder die k6-Suite starten. Die vollständige Abfrage läuft; nur die Vorschau ist auf 25 Zeilen begrenzt.
 5. Für k6 Iterationen, VUs, Insertgröße, Seed, Workload und Indexmodus wählen. Ergebnisse, Rohmessungen, k6-Log und vollständige k6-Summary bleiben im Versuchsprotokoll. Über JSON-Download exportieren.
 
-Der bisherige **Pflichtlauf** auf der Startseite und die CLI bleiben unverändert. Sie vergleichen vollständig rekonstruierte Frontend-Dokumente mit einer unabhängigen Python-Erwartung. Das neue Labor arbeitet wie zoo-db mit **nativen Abfragen**, frei bearbeitbaren Queries und wiederholten HTTP-Aufrufen. Die alte Referenzmessreihe wird dadurch nicht überschrieben; ihre Zahlen dürfen nicht mit den neuen k6-Zahlen zu einer Messreihe vermischt werden.
-
-## Übertragene Funktionen
-
-| zoo-db-Funktion | PokéLab-Anpassung |
-| --- | --- |
-| Gemeinsame Seed-Batches, Anhängen, Reset | Gleiche Fang-IDs und Werte pro ausgewähltem Ziel; eigene Fixtures |
-| Datenbankzustand und Indexstatus | Fänge/Kataloge, Erreichbarkeit, Zusatzindex und k6-Verfügbarkeit |
-| Gepaarte SQL-/Mongo-Presets | Vier Finds, Related-Find, Aggregation, zwei Updates, Delete |
-| Schema-/Constraint-Negativtest | Doppelte Primärschlüssel; erwartete SQLite-/Mongo-Fehlercodes |
-| Eigene SQL-/Mongo-Editoren | Drei Editoren, Preset-Import, lokale Entwürfe, Strg/Cmd+Enter |
-| Writes standardmäßig verwerfen | Wegwerfkopien, kompatibel mit Standalone-MongoDB |
-| Optional „Keep changes“ | Bestätigte Einzel-Presets und rohe Editorwrites speichern |
-| Zusatzindex an/aus/beides | Auch für SQLite; Ausgangszustand wird anschließend wiederhergestellt |
-| k6 shared iterations und VUs | 1–100 Gesamtiterationen, 1–20 VUs, VUs ≤ Iterationen |
-| Queries / Inserts / kombiniert | 9 Query-Operationen plus optionaler Insert je Ziel und Iteration |
-| Unterschiedliche Timing-Ebenen | Datenbank, Generierung, Vorbereitung, Cleanup, Gesamt, HTTP |
-| Vergleichsbalken und Zeitverhältnisse | Pro Operation, Zeitmaß und Statistik auswählbar |
-| Statistische Analyse | Mittel, Median, p95/p99, min/max, SD, CV, geschätztes 95%-t-Intervall |
-| Jobhistorie / JSON | Letzte 50 Jobs, hier zusätzlich persistent über Neustarts |
-| Live-Metriken für Grafana | Optionaler InfluxDB-/Grafana-Stack mit k6-Streaming |
-
-Nicht übernommen: Zoo-Domäne, Bun/TypeScript-Server, PostgreSQL-Umstellung, Cat-Assets und Azure-/Atlas-Cloudstack. PokéLab behält seine bestehenden Datenbanken. Ein Cloudvergleich ist weiterhin nicht implementiert und benötigt andere Infrastruktur und Zugangsdaten.
+Der bisherige **Pflichtlauf** auf der Startseite und die CLI bleiben unverändert. Sie vergleichen vollständig rekonstruierte Frontend-Dokumente mit einer unabhängigen Python-Erwartung. Das Labor arbeitet mit **nativen Abfragen**, frei bearbeitbaren Queries und wiederholten HTTP-Aufrufen. Die alte Referenzmessreihe wird dadurch nicht überschrieben; ihre Zahlen dürfen nicht mit den neuen k6-Zahlen zu einer Messreihe vermischt werden.
 
 ## Datenisolation und Entscheidungen
 
 **Eigener Fixturebereich.** SQLite: `.runtime/workbench/fixtures.sqlite`. MongoDB: `pokelab_lab_<variante>`. Die Sammlung unter `pokelab_demo_…`, der alte temporäre Benchmark und `results/reference.*` bleiben getrennt. Testbatches werden angehängt. Gleiche Startdaten erhält man durch Reset und anschließendes gemeinsames Einfügen. Wenn vorher nur ein Ziel geändert wurde, beseitigt gemeinsames Anhängen diese Unterschiede nicht.
 
-**Standalone statt stillschweigend vorausgesetztem Replica Set.** zoo-db rollt Transaktionen zurück. Standalone-MongoDB dieses Projekts bietet keine Multi-Dokument-Transaktionen. Deshalb laufen unbestätigte Mutationen auf einer frischen Kopie der Fixtures mit gleichem Schema/Indexzustand; die Kopie wird im `finally`-Block entfernt. SQLite nutzt `Connection.backup`, MongoDB kopiert die nativen Dokumente in 1.000er-Batches. Es wird kein „Rollback“ vorgetäuscht. Bestätigte normale Writes verwenden die jeweiligen bestehenden Garantien: SQLite-Transaktion bzw. MongoDB-Dokument-/Batch-Garantien. Gemeinsames Einfügen über mehrere Datenbanken ist keine verteilte Transaktion; bereits erfolgreiche Ziele stehen im Jobbericht, wenn ein späteres Ziel scheitert.
+**Standalone statt stillschweigend vorausgesetztem Replica Set.** Ein Rollback bräuchte Multi-Dokument-Transaktionen; Standalone-MongoDB dieses Projekts bietet keine Multi-Dokument-Transaktionen. Deshalb laufen unbestätigte Mutationen auf einer frischen Kopie der Fixtures mit gleichem Schema/Indexzustand; die Kopie wird im `finally`-Block entfernt. SQLite nutzt `Connection.backup`, MongoDB kopiert die nativen Dokumente in 1.000er-Batches. Es wird kein „Rollback“ vorgetäuscht. Bestätigte normale Writes verwenden die jeweiligen bestehenden Garantien: SQLite-Transaktion bzw. MongoDB-Dokument-/Batch-Garantien. Gemeinsames Einfügen über mehrere Datenbanken ist keine verteilte Transaktion; bereits erfolgreiche Ziele stehen im Jobbericht, wenn ein späteres Ziel scheitert.
 
 **Konsequenz für VUs.** Mehrere VUs konkurrieren um Client-/Serverressourcen und lesen dieselben Fixtures. Mutationen schreiben in getrennte Kopien. Dies ist daher kein Nachweis von Schreibkonflikten auf denselben Datensätzen. Vorbereitung, Generierung und Cleanup sind separat sichtbar; die Gesamtzeit enthält sie. Das Kopieren wärmt Caches und benötigt zusätzlichen temporären Speicher. Bei großen Fixtures und vielen VUs ist entsprechend viel RAM, Plattenplatz und Zeit erforderlich.
 
@@ -122,4 +100,4 @@ python scripts/browser_workbench.py
 
 Die echten k6-Integrationstests starten einen eigenen temporären HTTP-Server und eigene Datenbanken. Der separate Telemetrietest verwendet einen synthetischen Query-Endpunkt ausschließlich zur Prüfung des tatsächlichen k6/Influx-Transports. Der Browsercheck hängt einen kleinen Testbatch im lokalen Labor an und lässt die Sammlung unverändert.
 
-Quellen: [zoo-db Benchmark-Dokumentation](https://github.com/hannahfluch/zoo-db/blob/27048804fe46984198e8448a6659e1eaff675d60/docs/benchmark.md), [k6 shared iterations](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/shared-iterations/), [k6 custom summary](https://grafana.com/docs/k6/latest/results-output/end-of-test/custom-summary/).
+Quellen: [k6 shared iterations](https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/shared-iterations/), [k6 custom summary](https://grafana.com/docs/k6/latest/results-output/end-of-test/custom-summary/).

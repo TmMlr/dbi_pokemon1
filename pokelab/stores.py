@@ -6,7 +6,21 @@ import sqlite3
 from .domain import SPECIES, MOVES, REGIONS
 
 FILTER = {"region": "Kanto", "level": {"$gte": 50}}
+SQL_FILTER = "region='Kanto' AND level>=50"
 PROJECTION = {"_id": 0, "id": 1, "nickname": 1, "level": 1, "region": 1}
+INDEX_NAME = "region_level_id"
+INDEX_KEYS = [("region", 1), ("level", -1), ("id", 1)]
+SPECIES_LOOKUP = [
+    {
+        "$lookup": {
+            "from": "species",
+            "localField": "species_id",
+            "foreignField": "_id",
+            "as": "species",
+        }
+    },
+    {"$unwind": "$species"},
+]
 VARIANTS = (
     "sqlite",
     "mongo_embedded",
@@ -63,6 +77,13 @@ class SQLiteStore:
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")
 
+    def has_schema(self):
+        return bool(
+            self.connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='captures'"
+            ).fetchone()
+        )
+
     def reset(self):
         self.connection.executescript("""
             DROP TABLE IF EXISTS capture_moves; DROP TABLE IF EXISTS captures;
@@ -108,8 +129,7 @@ class SQLiteStore:
     ):
         clauses, params = [], []
         if filtered:
-            clauses.append("c.region=? AND c.level>=?")
-            params.extend(["Kanto", 50])
+            clauses.append(SQL_FILTER)
         if identifier is not None:
             clauses.append("c.id=?")
             params.append(identifier)
@@ -164,7 +184,7 @@ class SQLiteStore:
 
     def update(self, filtered):
         field = "favorite" if filtered else "reviewed"
-        where = " WHERE region='Kanto' AND level>=50" if filtered else ""
+        where = " WHERE " + SQL_FILTER if filtered else ""
         with self.connection:
             return self.connection.execute(
                 f"UPDATE captures SET {field}=1" + where
@@ -173,8 +193,33 @@ class SQLiteStore:
     def delete(self):
         with self.connection:
             return self.connection.execute(
-                "DELETE FROM captures WHERE region='Kanto' AND level>=50"
+                "DELETE FROM captures WHERE " + SQL_FILTER
             ).rowcount
+
+    def replace(self, record):
+        with self.connection:
+            self.connection.execute(
+                "UPDATE captures SET nickname=?,level=?,region=?,shiny=?,species_id=? WHERE id=?",
+                (
+                    record["nickname"],
+                    record["level"],
+                    record["region"],
+                    record["shiny"],
+                    record["species"]["id"],
+                    record["id"],
+                ),
+            )
+            self.connection.execute(
+                "DELETE FROM capture_moves WHERE capture_id=?", (record["id"],)
+            )
+            self.connection.executemany(
+                "INSERT INTO capture_moves VALUES (?,?)",
+                [(record["id"], m["id"]) for m in record["moves"]],
+            )
+
+    def delete_one(self, identifier):
+        with self.connection:
+            self.connection.execute("DELETE FROM captures WHERE id=?", (identifier,))
 
     def aggregate(self):
         return [
@@ -193,7 +238,7 @@ class SQLiteStore:
             dict(r)
             for r in self.connection.execute(
                 "EXPLAIN QUERY PLAN SELECT id,nickname,level,region FROM captures "
-                "WHERE region='Kanto' AND level>=50 ORDER BY level DESC,id ASC"
+                "WHERE " + SQL_FILTER + " ORDER BY level DESC,id ASC"
             )
         ]
 
@@ -212,6 +257,9 @@ class MongoStore:
         self.collection = self.db.captures
         self.referenced = variant == "mongo_referenced"
 
+    def has_schema(self):
+        return "captures" in self.db.list_collection_names()
+
     def reset(self):
         for name in ("captures", "species", "moves"):
             self.db.drop_collection(name)
@@ -224,9 +272,7 @@ class MongoStore:
             }
         self.db.create_collection("captures", **options)
         if self.name == "mongo_indexed":
-            self.collection.create_index(
-                [("region", 1), ("level", -1), ("id", 1)], name="region_level_id"
-            )
+            self.collection.create_index(INDEX_KEYS, name=INDEX_NAME)
 
     def insert(self, records):
         if self.referenced:
@@ -240,15 +286,22 @@ class MongoStore:
                     ]
                 )
         for start in range(0, len(records), 1000):
-            batch = []
-            for record in records[start : start + 1000]:
-                doc = {"_id": record["id"], **record}
-                if self.referenced:
-                    doc["species_id"] = doc.pop("species")["id"]
-                    doc["move_ids"] = [move["id"] for move in doc.pop("moves")]
-                batch.append(doc)
+            batch = [self.to_document(r) for r in records[start : start + 1000]]
             self.collection.insert_many(batch, ordered=True)
         return len(records)
+
+    def to_document(self, record):
+        doc = {"_id": record["id"], **record}
+        if self.referenced:
+            doc["species_id"] = doc.pop("species")["id"]
+            doc["move_ids"] = [move["id"] for move in doc.pop("moves")]
+        return doc
+
+    def replace(self, record):
+        self.collection.replace_one({"_id": record["id"]}, self.to_document(record))
+
+    def delete_one(self, identifier):
+        self.collection.delete_one({"_id": identifier})
 
     def find(
         self, filtered=False, projection=False, sort=False, limit=None, identifier=None
@@ -271,15 +324,7 @@ class MongoStore:
         if limit is not None:
             pipeline.append({"$limit": limit})
         pipeline += [
-            {
-                "$lookup": {
-                    "from": "species",
-                    "localField": "species_id",
-                    "foreignField": "_id",
-                    "as": "species",
-                }
-            },
-            {"$unwind": "$species"},
+            *SPECIES_LOOKUP,
             {
                 "$lookup": {
                     "from": "moves",
@@ -313,19 +358,7 @@ class MongoStore:
         return self.collection.delete_many(FILTER).deleted_count
 
     def aggregate(self):
-        pipeline = []
-        if self.referenced:
-            pipeline = [
-                {
-                    "$lookup": {
-                        "from": "species",
-                        "localField": "species_id",
-                        "foreignField": "_id",
-                        "as": "species",
-                    }
-                },
-                {"$unwind": "$species"},
-            ]
+        pipeline = list(SPECIES_LOOKUP) if self.referenced else []
         pipeline += [
             {
                 "$group": {

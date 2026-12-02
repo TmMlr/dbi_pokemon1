@@ -40,6 +40,24 @@ def targets(target):
     return [target]
 
 
+def editor_key(target):
+    if target == "sqlite":
+        return "sql"
+    return "mongoRef" if target == "mongo_referenced" else "mongo"
+
+
+def is_duplicate_key_error(target, exc):
+    if target == "sqlite":
+        return (
+            isinstance(exc, sqlite3.IntegrityError)
+            and getattr(exc, "sqlite_errorname", "") == "SQLITE_CONSTRAINT_PRIMARYKEY"
+        )
+    write_errors = (getattr(exc, "details", None) or {}).get("writeErrors", [])
+    return getattr(exc, "code", None) == 11000 or any(
+        e.get("code") == 11000 for e in write_errors
+    )
+
+
 def validate_request(data):
     if not isinstance(data, dict):
         raise ValueError("JSON-Objekt erforderlich.")
@@ -83,13 +101,7 @@ def validate_request(data):
         raise ValueError("Unbekannte Abfrage.")
     if action == "custom":
         for target in selected:
-            source = request.get(
-                "sql"
-                if target == "sqlite"
-                else "mongoRef"
-                if target == "mongo_referenced"
-                else "mongo"
-            )
+            source = request.get(editor_key(target))
             if not isinstance(source, str) or not 1 <= len(source.strip()) <= 20000:
                 raise ValueError(f"Editor für {target}: 1–20.000 Zeichen erforderlich.")
             if target != "sqlite":
@@ -316,13 +328,7 @@ class Workbench:
         source = None
         parsed = None
         if not insert:
-            key = (
-                "sql"
-                if target == "sqlite"
-                else "mongoRef"
-                if target == "mongo_referenced"
-                else "mongo"
-            )
+            key = editor_key(target)
             source = (
                 preset.get(key, preset.get("mongo")) if preset else request.get(key)
             )
@@ -366,27 +372,7 @@ class Workbench:
                     with pymongo.timeout(120):
                         result = execute_mongo(store, parsed, preview_limit)
             except Exception as exc:
-                expected = constraint and (
-                    (
-                        target == "sqlite"
-                        and isinstance(exc, sqlite3.IntegrityError)
-                        and getattr(exc, "sqlite_errorname", "")
-                        == "SQLITE_CONSTRAINT_PRIMARYKEY"
-                    )
-                    or (
-                        target != "sqlite"
-                        and (
-                            getattr(exc, "code", None) == 11000
-                            or any(
-                                e.get("code") == 11000
-                                for e in (getattr(exc, "details", None) or {}).get(
-                                    "writeErrors", []
-                                )
-                            )
-                        )
-                    )
-                )
-                if not expected:
+                if not (constraint and is_duplicate_key_error(target, exc)):
                     raise
                 result = {
                     "rows": 0,
@@ -447,153 +433,7 @@ class Workbench:
                 if request["indexes"] == "both"
                 else [request["indexes"] == "on"]
             ):
-                phase = {
-                    "indexed": indexed,
-                    "indexOperations": [],
-                    "results": [],
-                    "completed": 0,
-                    "expected": request["iterations"] * len(selected) * len(operations),
-                }
-                with self.lock:
-                    job["result"]["phases"].append(phase)
-                for target in selected:
-                    with self.fixtures.open(target) as store:
-                        start = time.perf_counter_ns()
-                        set_index(store, indexed)
-                        with self.lock:
-                            phase["indexOperations"].append(
-                                {
-                                    "database": target,
-                                    "enabled": indexed,
-                                    "durationMs": milliseconds(start),
-                                }
-                            )
-                start = time.perf_counter_ns()
-                if "sqlite" in selected:
-                    with self.fixtures.open("sqlite") as store:
-                        store.connection.execute("ANALYZE")
-                with self.lock:
-                    phase["analyzeMs"] = milliseconds(start)
-                self.progress(job, f"Index {'an' if indexed else 'aus'}: Warm-up")
-                start = time.perf_counter_ns()
-                for target in selected:
-                    for operation in operations:
-                        self.operation(target, operation, False, request, 0)
-                with self.lock:
-                    phase["warmupMs"] = milliseconds(start)
-                self.progress(
-                    job,
-                    f"k6 · Index {'an' if indexed else 'aus'} · 0 / {phase['expected']}",
-                )
-                token = secrets.token_urlsafe(32)
-                session = {
-                    "token": token,
-                    "request": request,
-                    "targets": selected,
-                    "operations": operations,
-                    "samples": [],
-                    "phase": phase,
-                    "job": job,
-                    "inflight": 0,
-                    "accepting": True,
-                    "condition": threading.Condition(self.lock),
-                    "seen": set(),
-                }
-                with self.lock:
-                    self.session = session
-                try:
-                    with tempfile.TemporaryDirectory(prefix="pokelab-k6-") as directory:
-                        summary_path = str(Path(directory) / "summary.json")
-                        env = {
-                            **os.environ,
-                            "BASE_URL": base_url,
-                            "BENCHMARK_TOKEN": token,
-                            "DATABASES": ",".join(selected),
-                            "OPERATIONS": ",".join(operations),
-                            "ITERATIONS": str(request["iterations"]),
-                            "VUS": str(request["vus"]),
-                            "SUMMARY_PATH": summary_path,
-                            "RUN_ID": job["id"],
-                            "INDEX_MODE": "on" if indexed else "off",
-                        }
-                        if os.getenv("BENCHMARK_INFLUX_URL"):
-                            env.update(
-                                K6_OUT="influxdb=" + os.environ["BENCHMARK_INFLUX_URL"],
-                                K6_INFLUXDB_PUSH_INTERVAL="1s",
-                            )
-                        completed = subprocess.run(
-                            [
-                                self.k6,
-                                "run",
-                                "--quiet",
-                                str(ROOT / "benchmarks/workload.js"),
-                            ],
-                            env=env,
-                            capture_output=True,
-                            text=True,
-                            timeout=660,
-                        )
-                        with self.lock:
-                            phase["log"] = (completed.stdout + "\n" + completed.stderr)[
-                                -20000:
-                            ]
-                            phase["exitCode"] = completed.returncode
-                            if Path(summary_path).exists():
-                                phase["summary"] = json.loads(
-                                    Path(summary_path).read_text()
-                                )
-                        if completed.returncode:
-                            raise BenchError(
-                                "k6 fehlgeschlagen. Siehe gespeichertes k6-Protokoll."
-                            )
-                        actual = (
-                            phase.get("summary", {})
-                            .get("metrics", {})
-                            .get("http_reqs", {})
-                            .get("values", {})
-                            .get("count")
-                        )
-                        if (
-                            actual != phase["expected"]
-                            or phase["completed"] != phase["expected"]
-                        ):
-                            raise AssertionError("Unvollständige k6-Messreihe")
-                finally:
-                    with self.lock:
-                        session["accepting"] = False
-                        # Do not restore indexes/start another job while timed-out HTTP handlers still run.
-                        while session["inflight"]:
-                            session["condition"].wait(timeout=1)
-                        self.session = None
-                        samples = deepcopy(session["samples"])
-                    with self.lock:
-                        phase["samples"] = samples
-                    for target in selected:
-                        for operation in operations:
-                            values = [
-                                s
-                                for s in samples
-                                if s["database"] == target and s["queryId"] == operation
-                            ]
-                            analysis = {
-                                "database": target,
-                                "queryId": operation,
-                                "analysis": {
-                                    field: sample_statistics(
-                                        [s[field] for s in values], request["vus"] == 1
-                                    )
-                                    for field in (
-                                        "databaseMs",
-                                        "totalMs",
-                                        "generationMs",
-                                        "preparationMs",
-                                        "cleanupMs",
-                                    )
-                                },
-                            }
-                            with self.lock:
-                                phase["results"].append(analysis)
-                    self.persist()
+                self.suite_phase(job, request, selected, operations, indexed, base_url)
         finally:
             errors = []
             for target, enabled in original.items():
@@ -609,6 +449,135 @@ class Workbench:
                 raise BenchError(
                     "Index-Wiederherstellung fehlgeschlagen: " + ", ".join(errors)
                 )
+
+    def suite_phase(self, job, request, selected, operations, indexed, base_url):
+        phase = {
+            "indexed": indexed,
+            "indexOperations": [],
+            "results": [],
+            "completed": 0,
+            "expected": request["iterations"] * len(selected) * len(operations),
+        }
+        with self.lock:
+            job["result"]["phases"].append(phase)
+        for target in selected:
+            with self.fixtures.open(target) as store:
+                start = time.perf_counter_ns()
+                set_index(store, indexed)
+                with self.lock:
+                    phase["indexOperations"].append(
+                        {
+                            "database": target,
+                            "enabled": indexed,
+                            "durationMs": milliseconds(start),
+                        }
+                    )
+        start = time.perf_counter_ns()
+        if "sqlite" in selected:
+            with self.fixtures.open("sqlite") as store:
+                store.connection.execute("ANALYZE")
+        with self.lock:
+            phase["analyzeMs"] = milliseconds(start)
+        self.progress(job, f"Index {'an' if indexed else 'aus'}: Warm-up")
+        start = time.perf_counter_ns()
+        for target in selected:
+            for operation in operations:
+                self.operation(target, operation, False, request, 0)
+        with self.lock:
+            phase["warmupMs"] = milliseconds(start)
+        self.progress(
+            job, f"k6 · Index {'an' if indexed else 'aus'} · 0 / {phase['expected']}"
+        )
+        session = {
+            "token": secrets.token_urlsafe(32),
+            "request": request,
+            "targets": selected,
+            "operations": operations,
+            "samples": [],
+            "phase": phase,
+            "job": job,
+            "inflight": 0,
+            "accepting": True,
+            "condition": threading.Condition(self.lock),
+            "seen": set(),
+        }
+        with self.lock:
+            self.session = session
+        try:
+            self.run_k6(job, request, session, indexed, base_url)
+        finally:
+            with self.lock:
+                session["accepting"] = False
+                # Do not restore indexes/start another job while timed-out HTTP handlers still run.
+                while session["inflight"]:
+                    session["condition"].wait(timeout=1)
+                self.session = None
+                phase["samples"] = deepcopy(session["samples"])
+            self.analyze(phase, selected, operations, request["vus"] == 1)
+            self.persist()
+
+    def run_k6(self, job, request, session, indexed, base_url):
+        phase = session["phase"]
+        with tempfile.TemporaryDirectory(prefix="pokelab-k6-") as directory:
+            summary_path = Path(directory) / "summary.json"
+            env = {
+                **os.environ,
+                "BASE_URL": base_url,
+                "BENCHMARK_TOKEN": session["token"],
+                "DATABASES": ",".join(session["targets"]),
+                "OPERATIONS": ",".join(session["operations"]),
+                "ITERATIONS": str(request["iterations"]),
+                "VUS": str(request["vus"]),
+                "SUMMARY_PATH": str(summary_path),
+                "RUN_ID": job["id"],
+                "INDEX_MODE": "on" if indexed else "off",
+            }
+            if os.getenv("BENCHMARK_INFLUX_URL"):
+                env.update(
+                    K6_OUT="influxdb=" + os.environ["BENCHMARK_INFLUX_URL"],
+                    K6_INFLUXDB_PUSH_INTERVAL="1s",
+                )
+            completed = subprocess.run(
+                [self.k6, "run", "--quiet", str(ROOT / "benchmarks/workload.js")],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=660,
+            )
+            with self.lock:
+                phase["log"] = (completed.stdout + "\n" + completed.stderr)[-20000:]
+                phase["exitCode"] = completed.returncode
+                if summary_path.exists():
+                    phase["summary"] = json.loads(summary_path.read_text())
+        if completed.returncode:
+            raise BenchError("k6 fehlgeschlagen. Siehe gespeichertes k6-Protokoll.")
+        metrics = phase.get("summary", {}).get("metrics", {})
+        actual = metrics.get("http_reqs", {}).get("values", {}).get("count")
+        if actual != phase["expected"] or phase["completed"] != phase["expected"]:
+            raise AssertionError("Unvollständige k6-Messreihe")
+
+    def analyze(self, phase, selected, operations, confidence):
+        for target in selected:
+            for operation in operations:
+                values = [
+                    s
+                    for s in phase["samples"]
+                    if s["database"] == target and s["queryId"] == operation
+                ]
+                analysis = {
+                    field: sample_statistics([s[field] for s in values], confidence)
+                    for field in (
+                        "databaseMs",
+                        "totalMs",
+                        "generationMs",
+                        "preparationMs",
+                        "cleanupMs",
+                    )
+                }
+                with self.lock:
+                    phase["results"].append(
+                        {"database": target, "queryId": operation, "analysis": analysis}
+                    )
 
     def sample(self, token, data):
         with self.lock:

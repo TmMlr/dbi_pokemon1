@@ -921,13 +921,12 @@
           Leistungen und können nicht durch Code erledigt werden. Der
           schriftliche Theorieteil ist zusätzlich nötig; die Folien liefern
           Grundlagen, ersetzen aber keine separat geforderte Arbeit. Cloud wird
-          nicht als umgesetzt beansprucht. Seit der Erweiterung nach zoo-db ist
-          zusätzlich ein echtes k6-Labor vorhanden; dessen mögliche Punkte
-          bewertet die Lehrperson. Es werden nur bereits vorgeschlagene
-          Erweiterungen umgesetzt; für neue eigene Bonusthemen wäre vorherige
-          Absprache nötig. Der Bonusdeckel laut Aufgabe beträgt 10 anrechenbare
-          Punkte. Zwei reale Teammitglieder sind nicht automatisch durch dieses
-          Repository nachgewiesen.</template
+          nicht als umgesetzt beansprucht. Zusätzlich ist ein echtes k6-Labor
+          vorhanden; dessen mögliche Punkte bewertet die Lehrperson. Es werden
+          nur bereits vorgeschlagene Erweiterungen umgesetzt; für neue eigene
+          Bonusthemen wäre vorherige Absprache nötig. Der Bonusdeckel laut
+          Aufgabe beträgt 10 anrechenbare Punkte. Zwei reale Teammitglieder sind
+          nicht automatisch durch dieses Repository nachgewiesen.</template
         >
       </section>
       <section class="slide" data-title="Die Domäne und der Seed">
@@ -1927,7 +1926,7 @@ bash scripts/start-mongo.sh
         >
       </section>
       <section class="slide" data-title="Das neue Benchmark-Labor">
-        <p class="eyebrow">ERWEITERUNG NACH ZOO-DB · WORKFLOW</p>
+        <p class="eyebrow">ERWEITERUNG · WORKFLOW</p>
         <h2>Von festen Tests<br />zu eigenen Experimenten.</h2>
         <div class="three">
           <div class="box">
@@ -1959,19 +1958,13 @@ bash scripts/start-mongo.sh
           als eigene Referenzserie erhalten.
         </p>
         <template class="notes"
-          >Quelle für die Funktionsübertragung: hannahfluch/zoo-db, Commit
-          27048804fe46984198e8448a6659e1eaff675d60. Eigenständige
-          Python-Implementierung, angepasst an SQLite statt PostgreSQL.
-          Übernommen werden der lokale Benchmark-Workflow, individuelle Queries,
-          gemeinsame Batches, Indexvergleich, k6, Statistik und optionale
-          Grafana-Anbindung. Die Zoo-Domäne und der Azure-/Atlas-Stack werden
-          nicht importiert. Das Labor hat eigene Fixtures in .runtime/workbench
-          und pokelab_lab_…; die Sammlung wird nicht verändert. Native
-          Voll-Reads unterscheiden sich im Aufbau, während Projektionen,
-          Related-Find und Aggregation äquivalente Fachwerte liefern. Die alten
-          Adaptertests vergleichen weiterhin vollständig rekonstruierte
-          Frontend-Dokumente. Beide Messmethoden dürfen nicht zusammengeworfen
-          werden.</template
+          >Inspiriert von hannahfluch/zoo-db. Das Labor hat eigene Fixtures in
+          .runtime/workbench und pokelab_lab_…; die Sammlung wird nicht
+          verändert. Native Voll-Reads unterscheiden sich im Aufbau, während
+          Projektionen, Related-Find und Aggregation äquivalente Fachwerte
+          liefern. Die alten Adaptertests vergleichen weiterhin vollständig
+          rekonstruierte Frontend-Dokumente. Beide Messmethoden dürfen nicht
+          zusammengeworfen werden.</template
         >
       </section>
       <section
@@ -1997,7 +1990,7 @@ bash scripts/start-mongo.sh
           <div class="box">
             <h3>Warum Kopien?</h3>
             <p>
-              zoo-db nutzt Transaktions-Rollbacks. Unser Standalone-MongoDB
+              Ein Rollback bräuchte Transaktionen. Unser Standalone-MongoDB
               unterstützt keine Multi-Dokument-Transaktionen. Kopien liefern die
               gewünschte Verwerfen-Semantik.
             </p>
@@ -2064,9 +2057,6 @@ bash scripts/start-mongo.sh
         </p>
         <div class="sources">
           <a
-            href="https://github.com/hannahfluch/zoo-db/tree/27048804fe46984198e8448a6659e1eaff675d60"
-            >zoo-db · untersuchter Stand</a
-          ><a
             href="https://grafana.com/docs/k6/latest/using-k6/scenarios/executors/shared-iterations/"
             >k6 · Shared iterations</a
           >

@@ -6,7 +6,7 @@ Eine ausführbare DBI-Projektabgabe mit Pokémon-Sammlung, relationalem Referenz
 
 **Dashboard:** nach dem Start unter <http://127.0.0.1:8000>, Präsentation unter <http://127.0.0.1:8000/slides>.
 
-**Neues Benchmark-Labor nach zoo-db:** <http://127.0.0.1:8000/benchmark>. Gemeinsame Seed-Batches, native SQL-/Mongo-Presets, drei Query-Editoren, Indexsteuerung, echte k6-Suites mit VUs und Indexvergleich, detaillierte Statistik, persistente Historie und optional Grafana. [Bedienung, Architektur und Unterschiede zur Vorlage](docs/benchmark-workbench.md).
+**Benchmark-Labor:** <http://127.0.0.1:8000/benchmark>. Gemeinsame Seed-Batches, native SQL-/Mongo-Presets, drei Query-Editoren, Indexsteuerung, echte k6-Suites mit VUs und Indexvergleich, detaillierte Statistik, persistente Historie und optional Grafana. [Bedienung, Architektur und Unterschiede zur Vorlage](docs/benchmark-workbench.md).
 
 ## Start mit Nix, Podman und Just
 
