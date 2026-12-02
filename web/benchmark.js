@@ -296,7 +296,10 @@ async function refresh() {
     if (job) renderJob(job);
   }
   clearTimeout(timer);
-  if (state.busy) timer = setTimeout(() => guard(refresh)(), 1000);
+  // State and history are fetched concurrently, so the history can still show
+  // a job as running after the state already reports idle; poll until both agree.
+  if (state.busy || selectedJob?.status === "running")
+    timer = setTimeout(() => guard(refresh)(), 1000);
 }
 async function start(request) {
   busy(true);

@@ -139,9 +139,10 @@ async function poll() {
         `Läuft: ${state.progress.done} / ${state.progress.total} Messungen${state.progress.variant ? " · " + names[state.progress.variant] : ""}`;
       setTimeout(poll, 1200);
     } else if (state.status === "completed") {
+      // Report completion only once the new results are on screen.
+      await loadResults();
       $("#job-state").textContent =
         "Abgeschlossen. Alle Ergebnisse wurden geprüft.";
-      await loadResults();
     } else if (state.status === "failed") {
       $("#job-state").textContent = state.error;
       toast(state.error, true);
@@ -163,6 +164,8 @@ $("#benchmark-form").addEventListener(
     if (!selected.length)
       throw new Error("Mindestens eine Variante auswählen.");
     const scale = $("#scale").value;
+    // Clear the previous run's status so it can't be mistaken for this one.
+    $("#job-state").textContent = "Startet …";
     await api("/api/benchmark", "POST", {
       sizes: scale === "all" ? [100, 1000, 100000] : [Number(scale)],
       repeats: Number($("#repeats").value),
