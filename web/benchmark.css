@@ -1,18 +1,20 @@
 .lab-controls {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  margin: 24px 0;
+  gap: 16px;
+  margin-bottom: 16px;
   align-items: start;
 }
 .lab-controls .panel {
   height: 100%;
+  margin-bottom: 0;
+  display: grid;
+  gap: 10px;
+  align-content: start;
 }
-.lab-controls .eyebrow {
-  font-size: 0.75rem;
-}
-.lab-controls h2 {
-  margin-bottom: 20px;
+.lab-controls form {
+  display: grid;
+  gap: 10px;
 }
 .lab-controls .form-row {
   grid-template-columns: 1fr 1fr;
@@ -22,14 +24,8 @@
 .lab-controls input {
   font-size: 0.875rem;
 }
-.lab-controls form > .button {
-  margin-top: 20px;
-}
 .actions {
-  display: flex;
-  gap: 10px;
   align-items: center;
-  flex-wrap: wrap;
 }
 .danger {
   color: #a5362a;
@@ -43,29 +39,6 @@
   padding: 18px;
   margin: 20px 0;
   overflow-wrap: anywhere;
-}
-.lab-stamp {
-  background: #e8eddf;
-  border: 1px solid #cbd6c3;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  transform: rotate(8deg);
-  flex-shrink: 0;
-}
-.lab-stamp strong {
-  font-size: 4rem;
-  letter-spacing: -0.08em;
-  color: #3a6246;
-}
-.lab-stamp span {
-  font-size: 0.6rem;
-  letter-spacing: 0.1em;
-  margin-top: 8px;
 }
 .editor-panel,
 .history-panel,
@@ -110,7 +83,7 @@
   width: 100%;
   resize: vertical;
   min-height: 230px;
-  background: #17241c;
+  background: #1d2125;
   color: #d4e4cb;
   border: 1px solid #43573c;
   border-radius: 8px;
@@ -261,11 +234,13 @@ hr {
 .history-panel .button {
   font-size: 0.8rem;
 }
+/* The history keeps 50 runs; scroll instead of stretching the page. */
+.history-panel .table-scroll {
+  max-height: 420px;
+  overflow-y: auto;
+}
 .history-panel td {
   font-size: 0.85rem;
-}
-.topbar .button {
-  font-size: 0.8rem;
 }
 .result-note {
   font-size: 0.875rem;
@@ -306,10 +281,6 @@ hr {
   .code-grid {
     grid-template-columns: 1fr;
   }
-  .lab-stamp {
-    width: 135px;
-    height: 135px;
-  }
   .code-grid textarea {
     min-height: 200px;
   }
@@ -325,9 +296,6 @@ hr {
   .lab-controls #suite-form {
     display: block;
   }
-  .lab-stamp {
-    display: none;
-  }
   .editor-panel > .panel-head {
     align-items: flex-start;
     flex-direction: column;
@@ -342,24 +310,6 @@ hr {
     font-size: 0.75rem;
   }
   .lab-bar strong {
-    font-size: 0.75rem;
-  }
-  .topbar {
-    height: auto;
-    min-height: 70px;
-    gap: 12px;
-  }
-  .topbar > span {
-    max-width: 100px;
-  }
-  .sidebar {
-    flex-direction: column;
-    gap: 10px;
-  }
-  .sidebar nav {
-    margin-left: 0;
-  }
-  .nav-item {
     font-size: 0.75rem;
   }
   .job-panel > .panel-head {

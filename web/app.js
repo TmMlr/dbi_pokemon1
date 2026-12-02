@@ -96,27 +96,40 @@ function renderResults() {
           return `<div class="bar-row"><div class="bar-label"><span>${names[v]}</span><strong>${format(r.median_ms)}<small>ms</small></strong></div><div class="bar-track"><div class="bar-fill ${colors[variants.indexOf(v)]}" style="width:${(100 * r.median_ms) / max}%"></div></div></div>`;
         })
         .join("")
-    : '<p class="empty">Für diese Skalierung gibt es noch keine Messung.<br>Wähle eine andere Größe oder starte einen Lauf.</p>';
+    : '<p class="empty">Für diese Größe gibt es keine Messung.</p>';
   $("#chart").setAttribute(
     "aria-label",
     rows
       .map((r) => `${names[r.variant]}: ${format(r.median_ms)} Millisekunden`)
       .join("; ") || "Noch keine Messung",
   );
+  // Each row marks its fastest variant and shows the others as a factor of it.
   $("#result-table").innerHTML = Object.entries(operations)
-    .map(
-      ([op, label]) =>
-        `<tr><td>${label}</td>${variants
-          .map((v) => {
-            const row = result?.summary.find(
-              (r) => r.variant === v && r.operation === op && r.size === size,
-            );
-            return `<td>${row ? format(row.median_ms) : "—"}</td>`;
-          })
-          .join("")}</tr>`,
-    )
+    .map(([op, label]) => {
+      const cells = variants.map((v) =>
+        result?.summary.find(
+          (r) => r.variant === v && r.operation === op && r.size === size,
+        ),
+      );
+      const best = Math.min(...cells.filter(Boolean).map((r) => r.median_ms));
+      return `<tr data-operation="${op}" class="${op === operation ? "selected" : ""}"><td>${label}</td>${cells
+        .map((r) =>
+          !r
+            ? "<td>—</td>"
+            : r.median_ms === best
+              ? `<td class="best">${format(r.median_ms)}</td>`
+              : `<td>${format(r.median_ms)}<small>×${format(r.median_ms / best)}</small></td>`,
+        )
+        .join("")}</tr>`;
+    })
     .join("");
 }
+$("#result-table").addEventListener("click", (event) => {
+  const row = event.target.closest("tr[data-operation]");
+  if (!row) return;
+  $("#chart-operation").value = row.dataset.operation;
+  renderResults();
+});
 
 // GET /api/results returns the latest saved run, or null before the first one.
 async function loadResults() {
@@ -126,9 +139,9 @@ async function loadResults() {
     $("#result-date").textContent = new Date(result.created_at).toLocaleString(
       "de-AT",
     );
-    $("#verified-label").textContent = result.rows.every((r) => r.verified)
-      ? "ERGEBNISSE GEPRÜFT"
-      : "PRÜFUNG OFFEN";
+    $("#verified-label").textContent =
+      `${result.config.repeats} Wiederholungen · ` +
+      (result.rows.every((r) => r.verified) ? "alle geprüft" : "Prüfung offen");
     $("#run-id").textContent = result.run_id;
     if (!result.config.sizes.includes(Number($("#chart-size").value)))
       $("#chart-size").value = String(result.config.sizes.at(-1));
@@ -193,32 +206,55 @@ $("#benchmark-form").addEventListener(
 );
 $("#chart-size").addEventListener("change", renderResults);
 $("#chart-operation").addEventListener("change", renderResults);
+// Views are addressable as /#models etc., so the lab page can link to them.
+async function showView(view) {
+  document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== view));
+  document
+    .querySelectorAll("[data-view]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+  if (view === "collection") await loadCollection();
+  if (view === "models") await loadModels();
+}
 document.querySelectorAll("[data-view]").forEach((button) =>
   button.addEventListener(
     "click",
     guard(async () => {
-      document
-        .querySelectorAll(".view")
-        .forEach((v) => (v.hidden = v.id !== button.dataset.view));
-      document
-        .querySelectorAll("[data-view]")
-        .forEach((b) => b.classList.toggle("active", b === button));
-      if (button.dataset.view === "collection") await loadCollection();
+      history.replaceState(null, "", "#" + button.dataset.view);
+      await showView(button.dataset.view);
     }),
   ),
 );
 
+// GET /api/models returns the DDL, example documents, index and validator.
+async function loadModels() {
+  const models = await api("/api/models");
+  const json = (value) => JSON.stringify(value, null, 2);
+  $("#model-sql").textContent = models.sql;
+  $("#model-embedded").textContent = json(models.embedded);
+  $("#model-referenced").textContent =
+    "// captures\n" +
+    json(models.referenced) +
+    "\n// species\n" +
+    json(models.species);
+  $("#model-index").textContent =
+    "// MongoDB + Index\ndb.captures.createIndex(\n  " +
+    JSON.stringify(models.index) +
+    ',\n  { name: "region_level_id" },\n)\n\n-- PostgreSQL, im Labor schaltbar\n' +
+    "CREATE INDEX region_level_id\n  ON captures(region, level DESC, id ASC);";
+  $("#model-schema").textContent = json(models.jsonSchema);
+}
+
 // Capture collection: one card per Pokémon, colored by species type.
 
-const typeStyles = {
-  Grass: ["#e7eedc", "#83a95a"],
-  Fire: ["#f6e5db", "#e98a57"],
-  Water: ["#dfecef", "#73a3b6"],
-  Electric: ["#f4eccd", "#ddbb4e"],
-  Normal: ["#e9e7e1", "#a59b85"],
-  Ghost: ["#e9e2ef", "#a08eb8"],
-  Dragon: ["#dee4ee", "#839bc0"],
-  Fairy: ["#f3e3ed", "#c98eae"],
+const typeColors = {
+  Grass: "#5a9e3c",
+  Fire: "#e0662c",
+  Water: "#3d84c6",
+  Electric: "#d9a700",
+  Normal: "#8f8a78",
+  Ghost: "#6d5aa6",
+  Dragon: "#4f5fc9",
+  Fairy: "#d0609a",
 };
 const variantQuery = () =>
   "?variant=" + encodeURIComponent($("#collection-variant").value);
@@ -237,12 +273,18 @@ async function loadCollection() {
     if (request !== collectionRequest) return;
     captures = data.items;
     $("#collection-count").textContent =
-      `${data.items.length} angezeigt · ${data.total} insgesamt (max. 100 angezeigt)`;
+      data.total > data.items.length
+        ? `${data.total} Fänge, die ersten ${data.items.length} angezeigt`
+        : `${data.total} Fänge`;
     $("#capture-grid").innerHTML = captures.length
       ? captures
           .map((r) => {
-            const [bg, color] = typeStyles[r.species.type] || ["#eee", "#999"];
-            return `<article class="capture-card" style="--type-bg:${bg};--type-color:${color}"><div class="card-art"><span class="card-number">#${String(r.id).padStart(4, "0")}</span><span class="pokeball" aria-hidden="true"></span>${r.shiny ? '<span class="card-shiny" aria-label="Shiny">✧</span>' : ""}</div><div class="card-body"><h2>${escapeHTML(r.nickname)}</h2><p class="card-meta">${escapeHTML(r.species.name)} · ${escapeHTML(r.region)}</p><div class="card-types"><span class="type-badge">${escapeHTML(r.species.type)}</span><strong>Lv. ${r.level}</strong></div><div class="card-actions"><button class="text-button" data-edit="${r.id}">Bearbeiten</button><button class="text-button" data-json="${r.id}">JSON</button><button class="text-button" data-delete="${r.id}" aria-label="${escapeHTML(r.nickname)} löschen">Löschen</button></div></div></article>`;
+            const moves = r.moves
+              .map(
+                (m) => `<li>${escapeHTML(m.name)}<span>${m.power}</span></li>`,
+              )
+              .join("");
+            return `<article class="capture-card" style="--type:${typeColors[r.species.type] || "#888"}"><div class="card-top"><span class="type-badge">${escapeHTML(r.species.type)}</span>${r.shiny ? '<span class="card-shiny">★ Shiny</span>' : ""}<span class="card-number">#${String(r.id).padStart(4, "0")}</span></div><h2>${escapeHTML(r.nickname)}</h2><p class="card-meta">${escapeHTML(r.species.name)} · ${escapeHTML(r.region)}</p><div class="card-level"><span>Lv. ${r.level}</span><span class="level-bar"><i style="width:${r.level}%"></i></span></div><ul class="card-moves">${moves}</ul><div class="card-actions"><button class="text-button" data-edit="${r.id}">Bearbeiten</button><button class="text-button" data-json="${r.id}">JSON</button><button class="text-button" data-delete="${r.id}" aria-label="${escapeHTML(r.nickname)} löschen">Löschen</button></div></article>`;
           })
           .join("")
       : '<p class="empty">Keine Einträge gefunden. Lege ein Pokémon an oder ändere den Filter.</p>';
@@ -349,7 +391,7 @@ $("#capture-form").addEventListener("submit", async (event) => {
 });
 
 // Startup: GET /api/catalog fills the form options, GET /api/health shows
-// whether MongoDB is reachable.
+// whether both databases are reachable.
 async function init() {
   const catalog = await api("/api/catalog");
   $("#species").innerHTML = catalog.species
@@ -366,6 +408,9 @@ async function init() {
     .join("");
   await loadResults();
   await poll();
+  const view = location.hash.slice(1);
+  if (document.querySelector(`[data-view="${CSS.escape(view)}"]`))
+    await showView(view);
   const health = await api("/api/health");
   for (const [engine, status] of [
     ["postgres", health.postgres],

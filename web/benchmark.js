@@ -203,7 +203,7 @@ function renderJob(job) {
     (job.durationMs !== undefined ? " · " + duration(job.durationMs) : "");
   let html = job.error ? `<p class="error-box">${escape(job.error)}</p>` : "";
   for (const result of job.result.operations || []) {
-    html += `<article class="job-operation"><h3>${names[result.database]} · ${escape(operationTitle(result.queryId))}</h3><p>${number(result.rows)} Treffer / Zeilen · DB: <strong>${duration(result.databaseMs)}</strong> · Gesamt: ${duration(result.totalMs)} · ${result.committed ? "Änderungen gespeichert." : result.isolated ? "Isolierte Kopie verworfen." : "Leseoperation."}${result.modified != null ? " Geändert: " + number(result.modified) + "." : ""}</p>`;
+    html += `<article class="job-operation"><h3>${names[result.database]} · ${escape(operationTitle(result.queryId))}</h3><p>${number(result.rows)} Treffer / Zeilen · DB: <strong>${duration(result.databaseMs)}</strong> · Gesamt: ${duration(result.totalMs)} · ${result.committed ? "Änderungen gespeichert." : result.isolated ? "Änderungen verworfen." : "Leseoperation."}${result.modified != null ? " Geändert: " + number(result.modified) + "." : ""}</p>`;
     if (result.expectedError)
       html += `<p>Erwartete Datenbankablehnung: <strong>${escape(result.expectedError.code)}</strong> · ${escape(result.expectedError.message)}</p>`;
     if (result.preparationMs !== undefined)
@@ -411,7 +411,7 @@ async function custom(target) {
   if (
     commit &&
     !confirm(
-      "Eigene Abfragen direkt speichern? Rohänderungen können Beziehungen im Benchmark-Datenbestand verändern.",
+      "Änderungen dauerhaft speichern? Danach können sich die Varianten unterscheiden.",
     )
   )
     return;

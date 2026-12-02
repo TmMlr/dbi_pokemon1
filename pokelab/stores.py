@@ -316,12 +316,7 @@ class MongoStore:
         return len(records)
 
     def to_document(self, record):
-        """Map a DTO to the stored document; referenced captures keep only IDs."""
-        doc = {"_id": record["id"], **record}
-        if self.referenced:
-            doc["species_id"] = doc.pop("species")["id"]
-            doc["move_ids"] = [move["id"] for move in doc.pop("moves")]
-        return doc
+        return to_document(record, self.referenced)
 
     def replace(self, record):
         self.collection.replace_one({"_id": record["id"]}, self.to_document(record))
@@ -422,6 +417,15 @@ class MongoStore:
 
     def close(self):
         pass  # The caller owns the shared client.
+
+
+def to_document(record, referenced=False):
+    """Map a DTO to the stored Mongo document; referenced captures keep only IDs."""
+    doc = {"_id": record["id"], **record}
+    if referenced:
+        doc["species_id"] = doc.pop("species")["id"]
+        doc["move_ids"] = [move["id"] for move in doc.pop("moves")]
+    return doc
 
 
 def postgres_uri():

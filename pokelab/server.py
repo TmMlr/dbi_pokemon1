@@ -17,7 +17,15 @@ from urllib.parse import parse_qs, urlparse
 
 from .benchmark import OPERATIONS, ROOT, run, save
 from .domain import SPECIES, MOVES, REGIONS, generate, make_capture
-from .stores import MongoStore, PostgresStore, VARIANTS, mongo_client
+from .stores import (
+    INDEX_KEYS,
+    MongoStore,
+    PostgresStore,
+    VARIANTS,
+    embedded_schema,
+    mongo_client,
+    to_document,
+)
 from .bench_service import Workbench, BenchError, safe_json
 from .bench_queries import QUERIES
 
@@ -159,6 +167,22 @@ class Handler(BaseHTTPRequestHandler):
                         "moves": MOVES,
                         "regions": REGIONS,
                         "variants": VARIANTS,
+                    }
+                )
+            if path == "/api/models" and method == "GET":
+                # The dashboard's model view shows the definitions the stores really use.
+                record = generate(1)[0]
+                return self.send_json(
+                    {
+                        "sql": (ROOT / "pokelab/schema.sql").read_text(),
+                        "embedded": to_document(record),
+                        "referenced": to_document(record, referenced=True),
+                        "species": {
+                            "_id": record["species"]["id"],
+                            **record["species"],
+                        },
+                        "index": dict(INDEX_KEYS),
+                        "jsonSchema": embedded_schema(),
                     }
                 )
             if path == "/api/results" and method == "GET":
@@ -347,6 +371,7 @@ class Handler(BaseHTTPRequestHandler):
             mimetypes.guess_type(target)[0] or "application/octet-stream",
         )
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
