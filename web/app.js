@@ -135,14 +135,25 @@ function growthLabel(k) {
 }
 
 // Linear axes: lines are the selected run, hollow dots every other run.
+// Per capture divides each time by the dataset size, so a flat or falling
+// line means the cost per capture does not grow.
+let perItem = false;
+$("#per-item").addEventListener("change", (event) => {
+  perItem = event.target.checked;
+  renderGrowth(selectedOperation);
+});
+
 function renderGrowth(operation) {
-  const lines = variants.map((v) => mediansOf(result, operation, v));
+  const scale = (n, ms) => (perItem ? (ms * 1000) / n : ms);
+  const unit = perItem ? "µs/Fang" : "ms";
+  const pointsOf = (run, v) =>
+    mediansOf(run, operation, v).map(([n, ms]) => [n, scale(n, ms)]);
+  const medians = variants.map((v) => mediansOf(result, operation, v));
+  const lines = variants.map((v) => pointsOf(result, v));
   const others = allResults
     .filter((run) => run && run.run_id !== result?.run_id)
     .flatMap((run) =>
-      variants.flatMap((v, i) =>
-        mediansOf(run, operation, v).map(([n, ms]) => [n, ms, i]),
-      ),
+      variants.flatMap((v, i) => pointsOf(run, v).map(([n, ms]) => [n, ms, i])),
     );
   // The axis follows the medians; outlier repetitions are clipped at the top.
   const all = [...lines.flat(), ...others];
@@ -175,7 +186,7 @@ function renderGrowth(operation) {
   let svg = "";
   const spread = {};
   for (let v = 0; v <= top + 1e-9; v += yStep)
-    svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString("de-AT")} ms</text>`;
+    svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString("de-AT")} ${perItem ? "µs" : "ms"}</text>`;
   for (let e = lo; e <= hi; e++) {
     const n = 10 ** e;
     svg += `<text x="${x(n)}" y="${H - 8}" text-anchor="middle">${n.toLocaleString("de-AT")}</text>`;
@@ -183,30 +194,31 @@ function renderGrowth(operation) {
   for (const run of allResults)
     if (run && run.run_id !== result?.run_id)
       variants.forEach((v, i) => {
-        const points = mediansOf(run, operation, v);
+        const points = pointsOf(run, v);
         if (points.length > 1)
           svg += `<polyline class="other" style="--c:var(--${colors[i]})" points="${points.map(([n, ms]) => `${x(n)},${y(ms)}`).join(" ")}"/>`;
       });
   for (const [n, ms, i] of others)
-    svg += `<circle class="other" cx="${x(n)}" cy="${y(ms)}" r="3.5" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, anderer Lauf: ${format(ms)} ms</title></circle>`;
+    svg += `<circle class="other" cx="${x(n)}" cy="${y(ms)}" r="3.5" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, anderer Lauf: ${format(ms)} ${unit}</title></circle>`;
   // Vertical bars span the fastest to the slowest repetition.
   for (const r of result?.rows || [])
     if (r.operation === operation) {
       const i = variants.indexOf(r.variant);
       const key = r.size + r.variant;
-      spread[key] ??= { n: r.size, i, lo: r.ms, hi: r.ms };
-      spread[key].lo = Math.min(spread[key].lo, r.ms);
-      spread[key].hi = Math.max(spread[key].hi, r.ms);
+      const ms = scale(r.size, r.ms);
+      spread[key] ??= { n: r.size, i, lo: ms, hi: ms };
+      spread[key].lo = Math.min(spread[key].lo, ms);
+      spread[key].hi = Math.max(spread[key].hi, ms);
     }
   for (const { n, i, lo, hi } of Object.values(spread))
-    svg += `<line class="range" x1="${x(n)}" x2="${x(n)}" y1="${y(lo)}" y2="${y(Math.min(hi, top))}" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}: ${format(lo)}–${format(hi)} ms</title></line>`;
+    svg += `<line class="range" x1="${x(n)}" x2="${x(n)}" y1="${y(lo)}" y2="${y(Math.min(hi, top))}" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}: ${format(lo)}–${format(hi)} ${unit}</title></line>`;
   lines.forEach((points, i) => {
     if (!points.length) return;
     svg += `<polyline class="series" style="--c:var(--${colors[i]})" points="${points.map(([n, ms]) => `${x(n)},${y(ms)}`).join(" ")}"/>`;
     svg += points
       .map(
         ([n, ms]) =>
-          `<circle class="own" cx="${x(n)}" cy="${y(ms)}" r="4" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, ${n.toLocaleString("de-AT")} Fänge: ${format(ms)} ms</title></circle>`,
+          `<circle class="own" cx="${x(n)}" cy="${y(ms)}" r="4" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, ${n.toLocaleString("de-AT")} Fänge: ${format(ms)} ${unit}</title></circle>`,
       )
       .join("");
   });
@@ -215,7 +227,7 @@ function renderGrowth(operation) {
 
   $("#growth-table").innerHTML = variants
     .map((v, i) => {
-      const points = lines[i];
+      const points = medians[i];
       const k = exponent(points);
       if (k === null) return "";
       const [, t1] = points.at(-2),
