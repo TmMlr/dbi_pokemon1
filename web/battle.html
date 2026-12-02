@@ -1,0 +1,100 @@
+<!doctype html>
+<!-- Database battle page, written by an AI (Claude). Logic: pokelab/battle.py. -->
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PokéLab · Battle</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/battle.css" />
+    <script src="/battle.js" defer></script>
+  </head>
+  <body>
+    <header class="appbar">
+      <a class="brand" href="/"
+        ><span class="pokeball" aria-hidden="true"></span>PokéLab</a
+      >
+      <nav aria-label="Hauptnavigation">
+        <a class="nav-item" href="/#experiment">Ergebnisse</a
+        ><a class="nav-item" href="/#models">Datenmodelle</a
+        ><a class="nav-item" href="/#collection">Sammlung</a
+        ><a class="nav-item" href="/benchmark">Labor</a
+        ><a class="nav-item active" href="/battle">Battle</a>
+      </nav>
+    </header>
+    <main>
+      <div class="page-head">
+        <div>
+          <h1>Battle</h1>
+          <p class="meta">
+            Jede Attacke ist eine Datenbankoperation. Beide Seiten führen sie
+            auf ihrem eigenen Datensatz mit <span id="size">1.000</span> Fängen
+            aus; die schnellere Datenbank trifft stärker.
+          </p>
+        </div>
+      </div>
+      <div id="battle-error" class="error-box" role="alert" hidden></div>
+
+      <section class="panel">
+        <form id="setup" class="setup">
+          <label
+            >Deine Datenbank
+            <select id="player-variant" name="player"></select>
+          </label>
+          <label
+            >Gegner
+            <select id="opponent-variant" name="opponent"></select>
+          </label>
+          <button id="start" class="button primary" type="submit">
+            Neuer Kampf
+          </button>
+        </form>
+        <p class="fine">
+          Ein neuer Kampf setzt beide Datensätze zurück und lost je drei Fänge
+          als Team aus. Der Gegner wählt seine Attacken zufällig.
+        </p>
+      </section>
+
+      <div id="arena" class="arena" hidden>
+        <section class="panel side" id="side-player"></section>
+        <section class="panel side" id="side-opponent"></section>
+      </div>
+
+      <section id="moves-panel" class="panel" hidden>
+        <div class="panel-head">
+          <h2 id="moves-title">Attacke wählen</h2>
+          <span class="pill" id="turn">Runde 0</span>
+        </div>
+        <div id="moves" class="moves"></div>
+        <p class="fine">
+          Schaden = Stärke × Faktor ÷ 3. Faktor = Zeit der gegnerischen
+          Datenbank ÷ Zeit der eigenen für dieselbe Operation, begrenzt auf
+          0,5–2. Wer den größeren Faktor hat, greift zuerst an. Gemessen wird
+          der Store-Aufruf wie im Pflichtlauf, inklusive Treiber und Umwandlung.
+          Schreibende Operationen setzen den Datensatz danach ungemessen zurück.
+        </p>
+      </section>
+
+      <section id="log-panel" class="panel" hidden>
+        <div class="panel-head"><h2>Kampfprotokoll</h2></div>
+        <ol id="log" class="log"></ol>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head"><h2>Typen und Operationen</h2></div>
+        <div class="table-scroll">
+          <table class="type-table">
+            <thead>
+              <tr>
+                <th>Typ</th>
+                <th>Operation</th>
+                <th>Attacken</th>
+              </tr>
+            </thead>
+            <tbody id="types"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
