@@ -72,49 +72,49 @@ TYPE_OPERATIONS = {
 # so every turn starts from the same 1,000 captures.
 OPERATIONS = {
     "insert": {
-        "label": f"Insert · {INSERT_BATCH} Fänge",
+        "label": f"Insert {INSERT_BATCH} Fänge",
         "write": True,
         "run": lambda store, target: store.insert(
             generate(INSERT_BATCH, seed=target, start_id=SIZE + 1)
         ),
     },
     "update_filter": {
-        "label": "Update · mit Filter",
+        "label": "Update mit Filter",
         "write": True,
         "run": lambda store, target: store.update(True),
     },
     "update_all": {
-        "label": "Update · ohne Filter",
+        "label": "Update ohne Filter",
         "write": True,
         "run": lambda store, target: store.update(False),
     },
     "delete_filter": {
-        "label": "Delete · mit Filter",
+        "label": "Delete mit Filter",
         "write": True,
         "run": lambda store, target: store.delete(),
     },
     "find_all": {
-        "label": "Find · ohne Filter",
+        "label": "Find ohne Filter",
         "run": lambda store, target: store.find(),
     },
     "find_filter": {
-        "label": "Find · mit Filter",
+        "label": "Find mit Filter",
         "run": lambda store, target: store.find(filtered=True),
     },
     "find_projection": {
-        "label": "Find · mit Projektion",
+        "label": "Find mit Projektion",
         "run": lambda store, target: store.find(filtered=True, projection=True),
     },
     "find_sorted": {
-        "label": "Find · sortiert",
+        "label": "Find sortiert",
         "run": lambda store, target: store.find(True, True, True),
     },
     "aggregate": {
-        "label": "Aggregation · nach Typ",
+        "label": "Aggregation nach Typ",
         "run": lambda store, target: store.aggregate(),
     },
     "find_id": {
-        "label": "Find · per ID (Ziel)",
+        "label": "Find per ID (Ziel)",
         "run": lambda store, target: store.find(identifier=target),
         "sql": "SELECT * FROM captures WHERE id = {target};",
         "mongo": "db.captures.findOne({{ _id: {target} }})",

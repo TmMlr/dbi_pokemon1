@@ -23,28 +23,28 @@ def expression(method, *args):
 QUERIES = [
     {
         "id": "find_all",
-        "title": "Find · ohne Filter",
+        "title": "Find ohne Filter",
         "kind": "read",
         "sql": "SELECT * FROM captures;",
         "mongo": expression("find", {}),
     },
     {
         "id": "find_filter",
-        "title": "Find · mit Filter",
+        "title": "Find mit Filter",
         "kind": "read",
         "sql": "SELECT * FROM captures" + WHERE + ";",
         "mongo": expression("find", FILTER),
     },
     {
         "id": "find_projection",
-        "title": "Find · Filter & Projektion",
+        "title": "Find mit Filter und Projektion",
         "kind": "read",
         "sql": "SELECT id,nickname,level,region FROM captures" + WHERE + ";",
         "mongo": expression("find", FILTER, DISPLAY_PROJECTION),
     },
     {
         "id": "find_sorted",
-        "title": "Find · Filter, Projektion & Sortierung",
+        "title": "Find mit Filter, Projektion und Sortierung",
         "kind": "read",
         "sql": "SELECT id,nickname,level,region FROM captures"
         + WHERE
@@ -54,7 +54,7 @@ QUERIES = [
     },
     {
         "id": "find_related",
-        "title": "Find · Spezies und Attackenanzahl",
+        "title": "Find Spezies und Attackenanzahl",
         "kind": "read",
         "sql": "SELECT c.id,c.nickname,s.name AS species_name,COUNT(cm.move_id) AS move_count FROM captures c JOIN species s ON c.species_id=s.id LEFT JOIN capture_moves cm ON cm.capture_id=c.id GROUP BY c.id,s.name ORDER BY c.id;",
         "mongo": expression(
@@ -99,7 +99,7 @@ QUERIES = [
     },
     {
         "id": "aggregate",
-        "title": "Aggregation · Anzahl und Levelsumme je Typ",
+        "title": "Aggregation Anzahl und Levelsumme je Typ",
         "kind": "read",
         "sql": "SELECT s.type,COUNT(*) AS count,SUM(c.level) AS level_sum FROM captures c JOIN species s ON c.species_id=s.id GROUP BY s.type ORDER BY s.type;",
         "mongo": expression(
@@ -119,28 +119,28 @@ QUERIES = [
     },
     {
         "id": "update_filter",
-        "title": "Update · mit Filter",
+        "title": "Update mit Filter",
         "kind": "write",
         "sql": "UPDATE captures SET favorite=true" + WHERE + ";",
         "mongo": expression("updateMany", FILTER, {"$set": {"favorite": True}}),
     },
     {
         "id": "update_all",
-        "title": "Update · ohne Filter",
+        "title": "Update ohne Filter",
         "kind": "write",
         "sql": "UPDATE captures SET reviewed=true;",
         "mongo": expression("updateMany", {}, {"$set": {"reviewed": True}}),
     },
     {
         "id": "delete_filter",
-        "title": "Delete · mit Filter",
+        "title": "Delete mit Filter",
         "kind": "write",
         "sql": "DELETE FROM captures" + WHERE + ";",
         "mongo": expression("deleteMany", FILTER),
     },
     {
         "id": "duplicate_id",
-        "title": "Constraint-Test · doppelte ID",
+        "title": "Constraint-Test: doppelte ID",
         "kind": "constraint",
         "sql": "INSERT INTO moves(id,name,power) VALUES(2000000000,'Constraint A',1),(2000000000,'Constraint B',1);",
         "mongo": 'db.moves.insertMany([{_id: 2000000000, name: "Constraint A"}, {_id: 2000000000, name: "Constraint B"}])',

@@ -18,15 +18,15 @@ const names = {
 };
 const colors = ["sql", "embedded", "indexed", "schema", "referenced"];
 const operations = {
-  insert: "Insert · alle",
-  find_all: "Find · ohne Filter",
-  find_filter: "Find · mit Filter",
-  find_projection: "Find · Filter + Projektion",
-  find_sorted: "Find · Filter + Projektion + Sort",
-  aggregate: "Aggregation · nach Typ",
-  update_filter: "Update · mit Filter",
-  update_all: "Update · ohne Filter",
-  delete_filter: "Delete · mit Filter",
+  insert: "Insert",
+  find_all: "Find ohne Filter",
+  find_filter: "Find mit Filter",
+  find_projection: "Find mit Filter und Projektion",
+  find_sorted: "Find mit Filter, Projektion und Sortierung",
+  aggregate: "Aggregation nach Typ",
+  update_filter: "Update mit Filter",
+  update_all: "Update ohne Filter",
+  delete_filter: "Delete mit Filter",
 };
 const format = (number) =>
   new Intl.NumberFormat("de-AT", {
@@ -134,7 +134,6 @@ function growthLabel(k) {
   return "≈ quadratisch";
 }
 
-// Linear axes: lines are the selected run, hollow dots every other run.
 // Per capture divides each time by the dataset size, so a flat or falling
 // line means the cost per capture does not grow.
 let perItem = false;
@@ -247,7 +246,7 @@ function renderGrowth(operation) {
       if (k === null) return "";
       const [, t1] = points.at(-2),
         [, t2] = points.at(-1);
-      return `<tr><td><i class="swatch ${colors[i]}"></i>${names[v]}</td><td>${format(t1)} → ${format(t2)} ms</td><td><strong>${format(k)}</strong> · ${growthLabel(k)}</td></tr>`;
+      return `<tr><td><i class="swatch ${colors[i]}"></i>${names[v]}</td><td>${format(t1)} → ${format(t2)} ms</td><td><strong>${format(k)}</strong> (${growthLabel(k)})</td></tr>`;
     })
     .join("");
 }

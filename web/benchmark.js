@@ -115,8 +115,8 @@ document
 function renderState(state) {
   k6Available = state.k6Available;
   $("#k6-status").textContent = k6Available
-    ? "K6 BEREIT"
-    : "K6 NICHT INSTALLIERT";
+    ? "k6 bereit"
+    : "k6 nicht installiert";
   $("#lab-state").innerHTML = Object.entries(state.databases)
     .map(
       ([target, value]) =>
@@ -195,7 +195,7 @@ function renderJob(job) {
   $("#lab-job").hidden = false;
   $("#lab-job").dataset.jobId = job.id;
   $("#lab-job-title").textContent = labels[job.action] || job.action;
-  $("#lab-job-status").textContent = job.status.toUpperCase();
+  $("#lab-job-status").textContent = job.status;
   $("#lab-job-progress").textContent =
     job.progress +
     (job.durationMs !== undefined ? " · " + duration(job.durationMs) : "");

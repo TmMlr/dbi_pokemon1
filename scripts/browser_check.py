@@ -31,7 +31,7 @@ def main():
         page.locator('#result-table tr[data-operation="find_sorted"]').click()
         assert (
             page.locator("#growth-title").inner_text()
-            == "Find · Filter + Projektion + Sort"
+            == "Find mit Filter, Projektion und Sortierung"
         )
         page.locator("#chart-size").select_option("100")
         assert page.locator("#result-table tr").count() == 9
