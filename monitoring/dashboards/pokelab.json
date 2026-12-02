@@ -1,0 +1,268 @@
+{
+  "uid": "pokelab-benchmarks",
+  "title": "Pok\u00e9Lab \u00b7 Benchmarks",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": {
+    "from": "now-30m",
+    "to": "now"
+  },
+  "tags": [
+    "pokelab",
+    "k6"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "run_id",
+        "label": "Lauf",
+        "type": "query",
+        "datasource": {
+          "type": "influxdb",
+          "uid": "pokelab"
+        },
+        "query": "SHOW TAG VALUES FROM \"pokelab_database_ms\" WITH KEY = \"run_id\"",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "multi": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Datenbankoperation \u00b7 Mittelwert",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pokelab"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Gesamte Operation \u00b7 Mittelwert",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pokelab"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"pokelab_operation_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "Vorbereitung / Kopie",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pokelab"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"pokelab_preparation_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "HTTP-Laufzeit \u00b7 p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pokelab"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT percentile(\"value\",95) FROM \"http_req_duration\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "Abgeschlossene Requests",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pokelab"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT sum(\"value\") FROM \"pokelab_requests\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Erfolgsanteil",
+      "type": "timeseries",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pokelab"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "rawQuery": true,
+          "query": "SELECT mean(\"value\") FROM \"pokelab_success\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
+          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

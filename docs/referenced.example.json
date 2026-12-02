@@ -1,0 +1,17 @@
+{
+  "_id": 1,
+  "id": 1,
+  "nickname": "Totodile-000001",
+  "level": 15,
+  "region": "Kanto",
+  "shiny": false,
+  "favorite": false,
+  "reviewed": false,
+  "species_id": 11,
+  "move_ids": [
+    3,
+    4,
+    8,
+    12
+  ]
+}
