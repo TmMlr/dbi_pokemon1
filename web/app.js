@@ -44,7 +44,7 @@ const escapeHTML = (text) =>
 let result = null,
   captures = [],
   toastTimer,
-  polling = false,
+  pollRequest = 0,
   collectionRequest = 0,
   selectedOperation = "insert",
   selectedCapture;
@@ -293,11 +293,12 @@ async function loadResults() {
 }
 $("#run-select").addEventListener("change", guard(loadResults));
 
+// Each call supersedes earlier ones, so a reply from before a new run started is ignored.
 async function poll() {
-  if (polling) return;
-  polling = true;
+  const request = ++pollRequest;
   try {
     const state = await api("/api/benchmark");
+    if (request !== pollRequest) return;
     const running = state.status === "running";
     $("#run-button").disabled = running;
     $("#job-progress").hidden = !running;
@@ -321,10 +322,9 @@ async function poll() {
       toast(state.error, true);
     }
   } catch (error) {
+    if (request !== pollRequest) return;
     $("#run-button").disabled = false;
     $("#job-state").textContent = error.message;
-  } finally {
-    polling = false;
   }
 }
 
@@ -380,22 +380,10 @@ let models;
 function jsonHTML(value, indent = "") {
   const inner = indent + "  ";
   if (Array.isArray(value))
-    return value.every((v) => typeof v !== "object")
-      ? `[${value.map((v) => jsonHTML(v)).join(", ")}]`
-      : `[\n${value.map((v) => inner + jsonHTML(v, inner)).join(",\n")}\n${indent}]`;
-  // Flat objects such as a move fit on one line.
-  if (
-    value &&
-    typeof value === "object" &&
-    Object.values(value).every((v) => typeof v !== "object") &&
-    Object.keys(value).length <= 4
-  )
-    return `{ ${Object.entries(value)
-      .map(
-        ([k, v]) => `<span class="k">"${escapeHTML(k)}"</span>: ${jsonHTML(v)}`,
-      )
-      .join(", ")} }`;
-  if (value && typeof value === "object")
+    return value.length
+      ? `[\n${value.map((v) => inner + jsonHTML(v, inner)).join(",\n")}\n${indent}]`
+      : "[]";
+  if (value && typeof value === "object" && Object.keys(value).length)
     return `{\n${Object.entries(value)
       .map(
         ([k, v]) =>
