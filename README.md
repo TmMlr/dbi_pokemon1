@@ -8,37 +8,29 @@ Eine ausführbare DBI-Projektabgabe mit Pokémon-Sammlung, relationalem Referenz
 
 **Neues Benchmark-Labor nach zoo-db:** <http://127.0.0.1:8000/benchmark>. Gemeinsame Seed-Batches, native SQL-/Mongo-Presets, drei Query-Editoren, Indexsteuerung, echte k6-Suites mit VUs und Indexvergleich, detaillierte Statistik, persistente Historie und optional Grafana. [Bedienung, Architektur und Unterschiede zur Vorlage](docs/benchmark-workbench.md).
 
-## Start mit Docker und Python
-
-Voraussetzungen: Python 3.11 oder neuer, Docker mit Compose und laufender Docker-Daemon. Befehle im Projektverzeichnis ausführen.
+## Start mit Nix, Podman und Just
 
 ```bash
-docker compose up -d --wait
+nix-shell
+just db
+just serve
+```
+
+`shell.nix` stellt Python mit PyMongo, k6, Just, Chromium/Playwright für die Browserchecks sowie `ruff` und `prettier` bereit. `just db` startet MongoDB per `podman compose` und wartet auf den Healthcheck; `just down` stoppt alle Container, die Volumes bleiben erhalten. `just --list` zeigt alle Rezepte. MongoDB bindet nur an `127.0.0.1:27017`, ohne Datenbank-Login; nicht öffentlich exponieren.
+
+## Start ohne Nix
+
+Voraussetzungen: Python 3.11 oder neuer und Podman (oder Docker) mit Compose.
+
+```bash
+podman compose up -d --wait mongo
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m pokelab.server
 ```
 
-Unter Windows PowerShell die Umgebung mit `.venv\Scripts\Activate.ps1` aktivieren. Docker bindet MongoDB nur an `127.0.0.1:27017`. Es handelt sich um eine lokale Lehrumgebung ohne Datenbank-Login; nicht öffentlich exponieren. Daten bleiben im benannten Docker-Volume erhalten. `docker compose down` stoppt den Dienst, ohne das Volume zu löschen.
-
-## Start auf NixOS ohne Docker
-
-```bash
-nix-shell
-bash scripts/start-mongo.sh
-```
-
-In einem zweiten Terminal:
-
-```bash
-nix-shell
-python -m pokelab.server
-```
-
-`shell.nix` verwendet das konfigurierte `<nixpkgs>` und stellt Python, PyMongo und `mongodb-ce` bereit. MongoDB benötigt die in dieser Shell explizit erlaubte SSPL-Paketlizenz. Die konkreten Paketversionen hängen vom Nixpkgs-Stand ab; die tatsächlich gemessenen Versionen stehen im Ergebnisbericht. `scripts/start-mongo.sh` hält MongoDB im Vordergrund; Strg+C beendet es sauber. Daten liegen unter `.runtime/mongo`, Log unter `.runtime/mongo.log`.
-
-Bei belegtem Port: `MONGO_PORT=27018 bash scripts/start-mongo.sh` und in allen Python-Terminals `export MONGO_URI=mongodb://127.0.0.1:27018`. Ein bereits laufender MongoDB-Server kann ebenfalls über `MONGO_URI` verwendet werden. Die Datenbankkennung darf Datenbanken anlegen/löschen sowie Schema und Indexe verwalten. Zugangsdaten nicht einchecken. Cloud-Verbindungen sind konfigurierbar, aber ein Cloudvergleich ist **nicht implementiert oder als Bonus beansprucht**.
+Unter Windows PowerShell die Umgebung mit `.venv\Scripts\Activate.ps1` aktivieren. Ein anderer MongoDB-Server lässt sich über `MONGO_URI` verwenden; die Kennung muss Datenbanken anlegen/löschen sowie Schema und Indexe verwalten dürfen. Zugangsdaten nicht einchecken. Ein Cloudvergleich ist **nicht implementiert oder als Bonus beansprucht**.
 
 ## Benchmark ausführen
 
@@ -49,7 +41,7 @@ python -m pokelab.benchmark --sizes 100 1000 100000 --repeats 3
 # Schneller Funktionstest aller Varianten
 python -m pokelab.benchmark --sizes 100 --repeats 1 --output results/local-smoke.json
 
-# SQLite allein, auch ohne PyMongo/Docker lauffähig
+# SQLite allein, auch ohne PyMongo/MongoDB lauffähig
 python -m pokelab.benchmark --variants sqlite --sizes 10 1000 --repeats 3 --output results/local-sqlite.json
 ```
 

@@ -84,13 +84,11 @@ Quantile im Labor sind **linear interpoliert** und entsprechen k6s Darstellung. 
 ## Optionale Live-Metriken
 
 ```bash
-docker compose --profile monitoring up -d influxdb grafana
-export BENCHMARK_INFLUX_URL=http://127.0.0.1:8086/pokelab_benchmarks
-export GRAFANA_URL=http://127.0.0.1:3001/d/pokelab-benchmarks
-python -m pokelab.server
+just monitoring
+just serve
 ```
 
-Die UI blendet den Grafana-Link ein, wenn `GRAFANA_URL` gesetzt ist. k6 streamt während des Laufs DB-, Operations-, Generierungs-, Vorbereitungs- und Cleanup-Zeit sowie Requestanzahl/Erfolg mit Tags für Lauf, Datenbank, Operation und Indexmodus. Der provisionierte InfluxQL-Dashboard erlaubt Auswahl der Run-ID. InfluxDB-Aufbewahrung: 30 Tage. Der Kernbenchmark benötigt diese Dienste nicht. Ein Monitoringfehler ist im k6-Log erkennbar; JSON-Rohsamples bleiben im Job erhalten. Die Dienste binden nur an Loopback.
+`just serve` setzt `BENCHMARK_INFLUX_URL` und `GRAFANA_URL`; die UI blendet dann den Grafana-Link ein. Ohne laufendes InfluxDB laufen k6-Suites trotzdem vollständig durch. k6 streamt während des Laufs DB-, Operations-, Generierungs-, Vorbereitungs- und Cleanup-Zeit sowie Requestanzahl/Erfolg mit Tags für Lauf, Datenbank, Operation und Indexmodus. Der provisionierte InfluxQL-Dashboard erlaubt Auswahl der Run-ID. InfluxDB-Aufbewahrung: 30 Tage. Der Kernbenchmark benötigt diese Dienste nicht. Ein Monitoringfehler ist im k6-Log erkennbar; JSON-Rohsamples bleiben im Job erhalten. Die Dienste binden nur an Loopback.
 
 ## APIs und Code
 

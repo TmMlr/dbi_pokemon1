@@ -1,6 +1,6 @@
 services:
   mongo:
-    image: mongo:8.2.7
+    image: docker.io/library/mongo:8.2.7
     ports:
       - "127.0.0.1:27017:27017"
     volumes:
@@ -11,7 +11,7 @@ services:
       timeout: 5s
       retries: 20
   influxdb:
-    image: influxdb:1.8.10
+    image: docker.io/library/influxdb:1.8.10
     profiles: [monitoring]
     ports:
       - "127.0.0.1:8086:8086"
@@ -27,7 +27,7 @@ services:
       timeout: 5s
       retries: 20
   grafana:
-    image: grafana/grafana:12.3.0
+    image: docker.io/grafana/grafana:12.3.0
     profiles: [monitoring]
     ports:
       - "127.0.0.1:3001:3000"
