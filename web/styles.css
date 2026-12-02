@@ -1056,6 +1056,13 @@ dialog .panel-head {
   gap: 24px;
   align-items: start;
 }
+.svg-chart polyline.other {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  opacity: 0.6;
+}
 .svg-chart polyline.series {
   fill: none;
   stroke: var(--c);

@@ -327,11 +327,11 @@ BATTLE = None
 LOCK = threading.Lock()
 
 
-def handle(method, path, payload, gate, get_client):
+def handle(method, path, payload, get_client):
     """Serve /api/battle*; return (body, status).
 
-    LOCK serializes battle requests. Writes also take the benchmark gate without
-    waiting, so no battle runs alongside a benchmark or workbench job.
+    LOCK serializes battle requests. The battle has its own databases, so it may
+    run alongside a benchmark.
     """
     global BATTLE
     if method == "GET" and path == "/api/battle":
@@ -340,34 +340,29 @@ def handle(method, path, payload, gate, get_client):
     if method != "POST" or path not in ("/api/battle", "/api/battle/attack"):
         return {"error": "Battle-Route nicht gefunden."}, 404
     with LOCK:
-        if not gate.acquire(blocking=False):
-            raise BenchError("Während eines Benchmarks ist der Kampf gesperrt.", 409)
-        try:
-            if path == "/api/battle":
-                variants = {
-                    "player": payload.get("player", "postgres"),
-                    "opponent": payload.get("opponent", "mongo_embedded"),
-                }
-                seed = payload.get("seed", random.randrange(1_000_000))
-                if any(v not in VARIANTS for v in variants.values()):
-                    raise ValueError("Unbekannte Variante.")
-                if type(seed) is not int:
-                    raise ValueError("Seed muss eine ganze Zahl sein.")
-                if BATTLE:
-                    BATTLE.close()
-                    BATTLE = None
-                BATTLE = Battle(
-                    variants,
-                    lambda side, variant: open_store(side, variant, get_client),
-                    seed,
-                )
-                return {"battle": BATTLE.state()}, 201
-            if BATTLE is None:
-                raise BenchError("Kein Kampf aktiv.", 409)
-            move_id = payload.get("move_id")
-            if type(move_id) is not int:
-                raise ValueError("move_id muss eine ganze Zahl sein.")
-            BATTLE.attack(move_id)
-            return {"battle": BATTLE.state()}, 200
-        finally:
-            gate.release()
+        if path == "/api/battle":
+            variants = {
+                "player": payload.get("player", "postgres"),
+                "opponent": payload.get("opponent", "mongo_embedded"),
+            }
+            seed = payload.get("seed", random.randrange(1_000_000))
+            if any(v not in VARIANTS for v in variants.values()):
+                raise ValueError("Unbekannte Variante.")
+            if type(seed) is not int:
+                raise ValueError("Seed muss eine ganze Zahl sein.")
+            if BATTLE:
+                BATTLE.close()
+                BATTLE = None
+            BATTLE = Battle(
+                variants,
+                lambda side, variant: open_store(side, variant, get_client),
+                seed,
+            )
+            return {"battle": BATTLE.state()}, 201
+        if BATTLE is None:
+            raise BenchError("Kein Kampf aktiv.", 409)
+        move_id = payload.get("move_id")
+        if type(move_id) is not int:
+            raise ValueError("move_id muss eine ganze Zahl sein.")
+        BATTLE.attack(move_id)
+        return {"battle": BATTLE.state()}, 200

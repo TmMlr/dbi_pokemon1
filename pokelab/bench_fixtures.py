@@ -64,8 +64,8 @@ def maximum_id(store):
         return store.connection.execute(
             "SELECT COALESCE(MAX(id),0) AS id FROM captures"
         ).fetchone()["id"]
-    doc = store.collection.find_one({"id": {"$type": "number"}}, sort=[("id", -1)])
-    return int(doc["id"]) if doc else 0
+    doc = store.collection.find_one({"_id": {"$type": "number"}}, sort=[("_id", -1)])
+    return int(doc["_id"]) if doc else 0
 
 
 def grant_editor(store):

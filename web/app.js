@@ -180,6 +180,13 @@ function renderGrowth(operation) {
     const n = 10 ** e;
     svg += `<text x="${x(n)}" y="${H - 8}" text-anchor="middle">${n.toLocaleString("de-AT")}</text>`;
   }
+  for (const run of allResults)
+    if (run && run.run_id !== result?.run_id)
+      variants.forEach((v, i) => {
+        const points = mediansOf(run, operation, v);
+        if (points.length > 1)
+          svg += `<polyline class="other" style="--c:var(--${colors[i]})" points="${points.map(([n, ms]) => `${x(n)},${y(ms)}`).join(" ")}"/>`;
+      });
   for (const [n, ms, i] of others)
     svg += `<circle class="other" cx="${x(n)}" cy="${y(ms)}" r="3.5" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, anderer Lauf: ${format(ms)} ms</title></circle>`;
   // Vertical bars span the fastest to the slowest repetition.
@@ -339,7 +346,8 @@ $("#benchmark-form").addEventListener(
     if (!selected.length)
       throw new Error("Mindestens eine Variante auswählen.");
     const scale = $("#scale").value;
-    // Clear the previous run's status so it can't be mistaken for this one.
+    // Drop the previous run's status and any poll still reporting it.
+    pollRequest++;
     $("#job-state").textContent = "Startet …";
     await api("/api/benchmark", "POST", {
       sizes: scale === "all" ? [100, 1000, 10000, 100000] : [Number(scale)],

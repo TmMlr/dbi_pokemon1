@@ -122,10 +122,6 @@ class K6HTTPTests(unittest.TestCase):
                 )[0],
                 409,
             )
-            self.assertEqual(
-                self.api("/api/captures?variant=postgres", {"nickname": "Blocked"})[0],
-                409,
-            )
             self.assertEqual(self.api("/api/benchmark/sample", {})[0], 403)
             completed = self.wait(job)
             reports.append(completed)

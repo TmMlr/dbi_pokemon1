@@ -14,9 +14,9 @@ from .domain import SPECIES, MOVES, REGIONS
 # The benchmark's filter, projection and index exist once for every variant.
 FILTER = {"region": "Kanto", "level": {"$gte": 50}}
 SQL_FILTER = "region='Kanto' AND level>=50"
-PROJECTION = {"_id": 0, "id": 1, "nickname": 1, "level": 1, "region": 1}
+PROJECTION = {"nickname": 1, "level": 1, "region": 1}
 INDEX_NAME = "region_level_id"
-INDEX_KEYS = [("region", 1), ("level", -1), ("id", 1)]
+INDEX_KEYS = [("region", 1), ("level", -1), ("_id", 1)]
 SQL_INDEX = (
     "CREATE INDEX IF NOT EXISTS region_level_id ON captures(region,level DESC,id ASC)"
 )
@@ -67,7 +67,6 @@ def embedded_schema():
     return obj(
         {
             "_id": integer,
-            "id": integer,
             "nickname": {"bsonType": "string", "minLength": 1, "maxLength": 60},
             "level": {"bsonType": "int", "minimum": 1, "maximum": 100},
             "region": {"enum": REGIONS},
@@ -308,7 +307,7 @@ class MongoStore:
             for name, catalog in (("species", SPECIES), ("moves", MOVES)):
                 self.db[name].bulk_write(
                     [
-                        ReplaceOne({"_id": r["id"]}, {"_id": r["id"], **r}, upsert=True)
+                        ReplaceOne({"_id": r["id"]}, to_document(r), upsert=True)
                         for r in catalog
                     ]
                 )
@@ -333,20 +332,18 @@ class MongoStore:
         query = dict(FILTER) if filtered else {}
         if identifier is not None:
             query["_id"] = identifier
-        # Embedded documents already are DTOs; referenced ones need $lookup unless
-        # the projection drops species and moves anyway.
+        # Embedded documents only need _id renamed; referenced ones need $lookup
+        # unless the projection drops species and moves anyway.
         if not self.referenced or projection:
-            cursor = self.collection.find(
-                query, PROJECTION if projection else {"_id": 0}
-            )
+            cursor = self.collection.find(query, PROJECTION if projection else None)
             if sort:
-                cursor = cursor.sort([("level", -1), ("id", 1)])
+                cursor = cursor.sort([("level", -1), ("_id", 1)])
             if limit is not None:
                 cursor = cursor.limit(limit)
-            return list(cursor)
+            return [from_document(doc) for doc in cursor]
         pipeline = [{"$match": query}]
         if sort:
-            pipeline.append({"$sort": {"level": -1, "id": 1}})
+            pipeline.append({"$sort": {"level": -1, "_id": 1}})
         if limit is not None:
             pipeline.append({"$limit": limit})
         pipeline += [
@@ -359,19 +356,16 @@ class MongoStore:
                     "as": "moves",
                 }
             },
-            {
-                "$project": {
-                    "_id": 0,
-                    "species_id": 0,
-                    "move_ids": 0,
-                    "species._id": 0,
-                    "moves._id": 0,
-                }
-            },
+            {"$project": {"species_id": 0, "move_ids": 0}},
         ]
-        records = list(self.collection.aggregate(pipeline, allowDiskUse=True))
-        for record in records:
-            record["moves"].sort(key=lambda m: m["id"])
+        records = []
+        for doc in self.collection.aggregate(pipeline, allowDiskUse=True):
+            record = from_document(doc)
+            record["species"] = from_document(record["species"])
+            record["moves"] = sorted(
+                map(from_document, record["moves"]), key=lambda m: m["id"]
+            )
+            records.append(record)
         return records
 
     def update(self, filtered):
@@ -409,7 +403,7 @@ class MongoStore:
                 "find": "captures",
                 "filter": FILTER,
                 "projection": PROJECTION,
-                "sort": {"level": -1, "id": 1},
+                "sort": {"level": -1, "_id": 1},
             },
             verbosity="executionStats",
         )
@@ -425,10 +419,16 @@ class MongoStore:
 def to_document(record, referenced=False):
     """Map a DTO to the stored Mongo document; referenced captures keep only IDs."""
     doc = {"_id": record["id"], **record}
+    del doc["id"]
     if referenced:
         doc["species_id"] = doc.pop("species")["id"]
         doc["move_ids"] = [move["id"] for move in doc.pop("moves")]
     return doc
+
+
+def from_document(doc):
+    """Map a stored Mongo document back to a DTO, where _id becomes id."""
+    return {"id": doc.pop("_id"), **doc}
 
 
 def postgres_uri():

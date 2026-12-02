@@ -229,7 +229,7 @@ class WorkbenchMongoTests(WorkbenchPostgresTests):
                 )
 
     def test_custom_mongo_copy_cleanup_and_commit(self):
-        source = 'db.captures.updateOne({id: 1}, {$set: {nickname: "Custom"}})'
+        source = 'db.captures.updateOne({_id: 1}, {$set: {nickname: "Custom"}})'
         for commit in (False, True):
             result = self.workbench.operation(
                 "mongo_embedded", "custom", commit, {"mongo": source}
@@ -239,12 +239,14 @@ class WorkbenchMongoTests(WorkbenchPostgresTests):
                 self.assertEqual(
                     store.find(identifier=1)[0]["nickname"] == "Custom", commit
                 )
-        query = "db.captures.find({}).sort({level:-1}).project({_id:0,id:1}).limit(2).toArray()"
+        query = (
+            "db.captures.find({}).sort({level:-1}).project({_id:1}).limit(2).toArray()"
+        )
         result = self.workbench.operation(
             "mongo_embedded", "custom", False, {"mongo": query}
         )
         self.assertEqual(result["rows"], 2)
-        self.assertEqual(list(result["preview"][0]), ["id"])
+        self.assertEqual(list(result["preview"][0]), ["_id"])
         self.assertFalse(
             any(
                 name.startswith(self.workbench.fixtures.namespace + "_tmp_")

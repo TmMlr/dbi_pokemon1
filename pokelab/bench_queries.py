@@ -9,6 +9,9 @@ import json
 
 from .stores import FILTER, PROJECTION, SQL_FILTER
 
+# Workbench previews are compared with SQL rows, so they rename _id to id.
+DISPLAY_PROJECTION = {"_id": 0, "id": "$_id", **PROJECTION}
+
 WHERE = " WHERE " + SQL_FILTER
 
 
@@ -37,7 +40,7 @@ QUERIES = [
         "title": "Find · Filter & Projektion",
         "kind": "read",
         "sql": "SELECT id,nickname,level,region FROM captures" + WHERE + ";",
-        "mongo": expression("find", FILTER, PROJECTION),
+        "mongo": expression("find", FILTER, DISPLAY_PROJECTION),
     },
     {
         "id": "find_sorted",
@@ -46,7 +49,8 @@ QUERIES = [
         "sql": "SELECT id,nickname,level,region FROM captures"
         + WHERE
         + " ORDER BY level DESC,id ASC;",
-        "mongo": expression("find", FILTER, PROJECTION) + ".sort({level: -1, id: 1})",
+        "mongo": expression("find", FILTER, DISPLAY_PROJECTION)
+        + ".sort({level: -1, _id: 1})",
     },
     {
         "id": "find_related",
@@ -59,7 +63,7 @@ QUERIES = [
                 {
                     "$project": {
                         "_id": 0,
-                        "id": 1,
+                        "id": "$_id",
                         "nickname": 1,
                         "species_name": "$species.name",
                         "move_count": {"$size": "$moves"},
@@ -83,7 +87,7 @@ QUERIES = [
                 {
                     "$project": {
                         "_id": 0,
-                        "id": 1,
+                        "id": "$_id",
                         "nickname": 1,
                         "species_name": "$species.name",
                         "move_count": {"$size": "$move_ids"},

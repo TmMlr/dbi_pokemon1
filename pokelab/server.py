@@ -24,8 +24,9 @@ from .stores import MongoStore, PostgresStore, VARIANTS, mongo_client
 from .bench_service import Workbench, BenchError, safe_json
 from .bench_queries import QUERIES
 
-# DEMO_LOCK serializes dashboard CRUD. BENCH_GATE is held by any running benchmark
-# or workbench job and blocks dashboard writes meanwhile.
+# DEMO_LOCK serializes dashboard CRUD. BENCH_GATE lets only one benchmark or
+# workbench job run at a time; both use their own databases, so the collection
+# and the battle stay usable meanwhile.
 DEMO_LOCK = threading.RLock()
 JOB_LOCK = threading.Lock()
 JOB = {"status": "idle"}
@@ -167,7 +168,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def dispatch(self, method):
         """Route a request; every error becomes a JSON response with a fitting status."""
-        mutation_guard = False
         try:
             parsed = urlparse(self.path)
             path = parsed.path
@@ -177,9 +177,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/benchmark/"):
                 return self.handle_workbench(method, path, payload)
             if path == "/api/battle" or path.startswith("/api/battle/"):
-                return self.send_json(
-                    *battle.handle(method, path, payload, BENCH_GATE, get_client)
-                )
+                return self.send_json(*battle.handle(method, path, payload, get_client))
             if path == "/api/health" and method == "GET":
                 try:
                     get_client().admin.command("ping")
@@ -217,16 +215,6 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/benchmark" and method in ("GET", "POST"):
                 return self.handle_benchmark(method, payload)
             if path == "/api/captures" or path.startswith("/api/captures/"):
-                # Writes take BENCH_GATE so they cannot change data under a running benchmark.
-                if method != "GET":
-                    mutation_guard = BENCH_GATE.acquire(blocking=False)
-                    if not mutation_guard:
-                        return self.send_json(
-                            {
-                                "error": "Während eines Benchmarks sind Datenänderungen gesperrt."
-                            },
-                            409,
-                        )
                 return self.handle_captures(
                     method, path, parse_qs(parsed.query), payload
                 )
@@ -248,9 +236,6 @@ class Handler(BaseHTTPRequestHandler):
                 },
                 503,
             )
-        finally:
-            if mutation_guard:
-                BENCH_GATE.release()
 
     def read_request(self, method):
         """Check host, origin and body; return the JSON payload or None after an error reply."""

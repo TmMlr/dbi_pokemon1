@@ -52,6 +52,7 @@ def schema_checks(store, sample):
     """Bypass API validation deliberately: the real database must reject these."""
     from pymongo.errors import WriteError
 
+    sample = store.to_document(sample)
     cases = []
     mutations = {
         "missing_nickname": lambda d: d.pop("nickname"),
@@ -64,7 +65,7 @@ def schema_checks(store, sample):
     }
     for offset, (name, mutate) in enumerate(mutations.items()):
         doc = deepcopy(sample)
-        doc["id"] = doc["_id"] = 1_000_001 + offset
+        doc["_id"] = 1_000_001 + offset
         mutate(doc)
         try:
             store.collection.insert_one(doc)
@@ -75,7 +76,7 @@ def schema_checks(store, sample):
         else:
             raise AssertionError(f"Schema accepted invalid case: {name}")
     # Also validate an invalid update to an existing, valid document.
-    doc = {"_id": 2_000_000, **deepcopy(sample), "id": 2_000_000}
+    doc = {**deepcopy(sample), "_id": 2_000_000}
     store.collection.insert_one(doc)
     try:
         try:
