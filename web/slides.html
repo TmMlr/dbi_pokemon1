@@ -833,7 +833,7 @@
           <p class="eyebrow">DBI PROJEKT · POKÉMON EDITION</p>
           <h1>Gleiche Daten.<br />Andere<br /><span>Perspektiven.</span></h1>
           <p class="subtitle">
-            Ein experimenteller Vergleich von SQLite und MongoDB.<br />Vom
+            Ein experimenteller Vergleich von PostgreSQL und MongoDB.<br />Vom
             relationalen Modell bis zum gemessenen CRUD.
           </p>
           <div class="cover-meta">
@@ -864,7 +864,7 @@
               </tr>
               <tr>
                 <td>Relational + m:n + Seed</td>
-                <td>SQLite, 4 Tabellen, 10–100.000 Fälle</td>
+                <td>PostgreSQL, 4 Tabellen, 10–100.000 Fälle</td>
               </tr>
               <tr>
                 <td>Frontendoptimiertes JSON</td>
@@ -975,10 +975,10 @@
           Python-Version wird im Messbericht gespeichert. Daten dürfen im
           Benchmark von 10 bis 100.000 skaliert werden, Pflichtgrößen sind 100,
           1.000 und 100.000. Die UI erlaubt 1–4 Attacken; der Seed nutzt
-          konstant vier. SQLite schreibt damit bei 100.000 Fällen 100.000 Fänge
-          + 400.000 Beziehungen + 28 Katalogzeilen. Mongo Embedded schreibt
-          100.000 Dokumente. Die unterschiedliche physische Schreibmenge ist
-          Bestandteil des Modellvergleichs.</template
+          konstant vier. PostgreSQL schreibt damit bei 100.000 Fällen 100.000
+          Fänge + 400.000 Beziehungen + 28 Katalogzeilen. Mongo Embedded
+          schreibt 100.000 Dokumente. Die unterschiedliche physische
+          Schreibmenge ist Bestandteil des Modellvergleichs.</template
         >
       </section>
       <section class="slide" data-title="Die Architektur">
@@ -994,7 +994,7 @@
           </div>
           <span class="connector">→</span>
           <div class="box">
-            Persistenzadapter<small>SQLiteStore / MongoStore</small>
+            Persistenzadapter<small>PostgresStore / MongoStore</small>
           </div>
         </div>
         <div class="two">
@@ -1009,8 +1009,8 @@
           <div class="box">
             <h3>Schlanke Infrastruktur</h3>
             <p>
-              Python-Standardbibliothek für SQLite, HTTP, Tests und Zeitmessung.
-              PyMongo als einziger externer Python-Laufzeitbaustein.
+              Python-Standardbibliothek für HTTP, Tests und Zeitmessung. psycopg
+              und PyMongo als einzige Python-Abhängigkeiten.
             </p>
           </div>
         </div>
@@ -1133,17 +1133,19 @@
         <h2>Das Modell verändert die Arbeit.</h2>
         <div class="two">
           <div class="box">
-            <h3>SQLite</h3>
+            <h3>PostgreSQL</h3>
             <ul class="list">
               <li>
-                Kataloge, Fänge und m:n-Zeilen per <code>executemany</code>.
+                Kataloge per <code>executemany</code>, Fänge und m:n-Zeilen per
+                <code>COPY</code>.
               </li>
               <li>
                 <strong>Eine Transaktion</strong> pro Insert-Test; Commit im
                 Zeitfenster.
               </li>
               <li>
-                WAL-Modus, <code>synchronous=FULL</code>, Foreign Keys aktiv.
+                <code>synchronous_commit=on</code>, <code>fsync=on</code>,
+                Foreign Keys aktiv.
               </li>
               <li>Ein Fehler rollt den gesamten Insert zurück.</li>
             </ul>
@@ -1223,11 +1225,11 @@
           bearbeitet. Das Benchmark-Insert umfasst beide Katalog-Bulk-Writes und
           alle Fang-Batches. Lookup-Ergebnisse der Attacken werden nach ID
           sortiert, da $lookup keine Reihenfolge garantiert. Vollständige Reads
-          verwenden serverseitige $lookup-Stufen statt eines N+1-Musters. SQLite
-          nutzt einen Join auf species und eine zweite mengenbasierte Abfrage
-          auf capture_moves/moves; die Montage zum gemeinsamen Objekt ist Teil
-          der gemessenen Zeit. Eine Projektion auf id, nickname, level und
-          region kann in beiden Varianten ohne Katalogzugriff
+          verwenden serverseitige $lookup-Stufen statt eines N+1-Musters.
+          PostgreSQL nutzt einen Join auf species und eine zweite mengenbasierte
+          Abfrage auf capture_moves/moves; die Montage zum gemeinsamen Objekt
+          ist Teil der gemessenen Zeit. Eine Projektion auf id, nickname, level
+          und region kann in beiden Varianten ohne Katalogzugriff
           erfolgen.</template
         >
       </section>
@@ -1370,7 +1372,7 @@
           </div>
         </div>
         <p class="bottom-line">
-          3 Größen × 5 Varianten × 3 Wiederholungen × 9 Operationen = 405
+          3 Größen × 5 Varianten × 10 Wiederholungen × 9 Operationen = 1.350
           Messungen.
         </p>
         <p class="note">
@@ -1388,9 +1390,9 @@
           ist beim Insert/Update aktiv; dessen Validierungsaufwand gehört zur
           Messung. Die optionalen Indexe existieren schon vor Insert, sodass
           deren Pflegekosten erfasst werden, aber nicht die Erstellungsdauer auf
-          bestehenden Daten. Die drei Wiederholungen sind ein kleines Sample.
-          p95 ist nearest-rank und bei drei Werten identisch mit dem Maximum,
-          kein robuster Tail-Latency-Nachweis.</template
+          bestehenden Daten. Zehn Wiederholungen stabilisieren den Median. p95
+          ist nearest-rank und bei zehn Werten weiterhin identisch mit dem
+          Maximum, kein robuster Tail-Latency-Nachweis.</template
         >
       </section>
       <section class="slide" data-title="Was dieser Vergleich nicht beweist">
@@ -1398,15 +1400,14 @@
         <h2>Ein lokales Experiment.<br />Keine universelle Rangliste.</h2>
         <div class="two">
           <div class="box">
-            <h3>SQLite als bewusste Baseline</h3>
+            <h3>PostgreSQL als Serverbaseline</h3>
             <p>
-              Relational, transaktional, ohne weiteren Server ausführbar. Das
-              macht die Abgabe reproduzierbar.
+              Relational, transaktional, per Podman reproduzierbar. Beide
+              Datenbanken laufen als Server über Loopback.
             </p>
             <p style="margin-top: 18px">
-              Aber: direkter Funktionsaufruf im Prozess gegenüber
-              MongoDB-Treiber und Serverprotokoll. Kein fairer reiner
-              Engine-Mikrobenchmark.
+              Aber: unterschiedliche Treiber, Protokolle und
+              Durability-Strategien. Kein fairer reiner Engine-Mikrobenchmark.
             </p>
           </div>
           <div class="box">
@@ -1421,22 +1422,20 @@
           </div>
         </div>
         <p class="note">
-          Für eine allgemeinere Aussage: PostgreSQL als Serverbaseline, mehr
-          Wiederholungen, definierte Hardware, kontrollierte Last und mehrere
-          Query-Verteilungen ergänzen.
+          Für eine allgemeinere Aussage: mehr Wiederholungen, definierte
+          Hardware, kontrollierte Last und mehrere Query-Verteilungen ergänzen.
         </p>
         <template class="notes"
-          >SQLite wurde bewusst statt PostgreSQL gewählt, weil das leere Projekt
-          ohne zusätzliche relationale Infrastruktur lauffähig sein soll. Diese
-          Wahl reduziert Installationsaufwand, nicht methodische Unterschiede.
-          MongoDBs Netzwerk-/BSON-Aufwand zählt zum Anwendungsszenario.
-          Datenbankdateien und Journalstrategien unterscheiden sich.
-          Betriebssystem, Python-, SQLite-, MongoDB- und PyMongo-Version stehen
-          im Ergebnisbericht. Die erste Messreihe entstand während der
-          Projektentwicklung und nicht auf einem dedizierten, isolierten
-          Benchmark-Rechner. Keine Statistik über mehrere Maschinen oder
-          Konfidenzintervalle. Die UI meldet Originalzahlen und behauptet nicht,
-          ein Modell sei allgemein schneller oder besser.</template
+          >PostgreSQL und MongoDB laufen beide als Podman-Container und werden
+          über Loopback angesprochen; damit zahlen beide Netzwerk- und
+          Protokollaufwand. Treiber, WAL- bzw. Journalstrategien unterscheiden
+          sich weiterhin. Betriebssystem, Python-, PostgreSQL-, psycopg-,
+          MongoDB- und PyMongo-Version stehen im Ergebnisbericht. Die erste
+          Messreihe entstand während der Projektentwicklung und nicht auf einem
+          dedizierten, isolierten Benchmark-Rechner. Keine Statistik über
+          mehrere Maschinen oder Konfidenzintervalle. Die UI meldet
+          Originalzahlen und behauptet nicht, ein Modell sei allgemein schneller
+          oder besser.</template
         >
       </section>
       <section class="slide" data-title="Indexdesign mit Nachweis">
@@ -1481,9 +1480,9 @@ db.captures.createIndex(
           Kein hint erzwingt den Index: Optimizer-Pläne werden als echte
           executionStats aufgenommen. Kleine Datensätze können vom Index kaum
           profitieren, und Write-Kosten können steigen. Pläne sind pro
-          Größe/Variante aus der ersten Wiederholung gespeichert. SQLite EXPLAIN
-          QUERY PLAN steht ebenfalls im Bericht. Die Vergleichszahlen erscheinen
-          auf Folie 20.</template
+          Größe/Variante aus der ersten Wiederholung gespeichert. PostgreSQL
+          EXPLAIN ANALYZE steht ebenfalls im Bericht. Die Vergleichszahlen
+          erscheinen auf Folie 20.</template
         >
       </section>
       <section class="slide" data-title="Schema als Datenbankregel">
@@ -1546,7 +1545,7 @@ db.captures.createIndex(
         <h2>Wie verteilen sich die Fänge nach Typ?</h2>
         <div class="two">
           <div>
-            <h3>SQLite · GROUP BY</h3>
+            <h3>PostgreSQL · GROUP BY</h3>
             <pre>
 SELECT s.type,
        COUNT(*) AS count,
@@ -1599,15 +1598,15 @@ ORDER BY s.type;</pre
           <div class="box">
             <h3>Fünf getrennte Varianten</h3>
             <p>
-              SQLite, Embedded, Embedded + Index, Embedded + Schema und
+              PostgreSQL, Embedded, Embedded + Index, Embedded + Schema und
               Referenced. Index und Schema werden nicht gleichzeitig aktiviert.
             </p>
           </div>
           <div class="box">
             <h3>Eigene temporäre Daten</h3>
             <p>
-              SQLite in temporären Dateien. MongoDB in eindeutigen
-              <code>pokelab_bench_…</code>-Datenbanken.
+              PostgreSQL in eindeutigen Schemas, MongoDB in eindeutigen
+              Datenbanken, jeweils <code>pokelab_bench_…</code>.
             </p>
           </div>
           <div class="box accent">
@@ -1671,10 +1670,10 @@ ORDER BY s.type;</pre
           Balken und Zahlen. Jede Balkenbreite ist relativ zum größten Wert der
           gewählten Operation; verschiedene Folien haben nicht dieselbe Skala.
           Gemessen wird Batch-Durchsatz für den gesamten Datenbestand, nicht die
-          Latenz eines einzelnen Inserts. SQLite schreibt vier Beziehungen je
-          Fang und nutzt eine Transaktion; MongoDB Embedded schreibt pro Fang
+          Latenz eines einzelnen Inserts. PostgreSQL schreibt vier Beziehungen
+          je Fang und nutzt eine Transaktion; MongoDB Embedded schreibt pro Fang
           ein Dokument. Referencing schreibt zusätzlich Kataloge. JSON/CSV
-          enthalten alle drei Einzelwerte und den Median. Keine pauschale
+          enthalten alle zehn Einzelwerte und den Median. Keine pauschale
           Extrapolation aus 100 auf 100.000.</template
         >
       </section>
@@ -1848,7 +1847,7 @@ RUN_MONGO_TESTS=1 \
 # Vollständiger Lauf
 python -m pokelab.benchmark \
   --sizes 100 1000 100000 \
-  --repeats 3</pre
+  --repeats 10</pre
             >
             <p class="note">
               Mongo-Tests werden ohne RUN_MONGO_TESTS explizit übersprungen. Ein
@@ -1860,8 +1859,7 @@ python -m pokelab.benchmark \
           >Der Unittest-Satz testet Verhalten, keine Implementierungsdetails.
           Der komplette Benchmark ist unabhängig von unittest startbar und
           bricht bei ungleichen Ergebnissen ab. Fingerprints werden aus
-          kanonischem JSON erzeugt; boolesche SQLite-Werte werden zu echten
-          Booleans normalisiert. Mutationstests prüfen nicht nur rowcount,
+          kanonischem JSON erzeugt. Mutationstests prüfen nicht nur rowcount,
           sondern die vollständigen Zustände. Schema-Tests sprechen MongoDB
           direkt an. Zusätzlich wird die HTTP-Oberfläche mit realen Requests für
           beide Persistenzarten geprüft, und die Browserfunktionen werden
@@ -1912,8 +1910,8 @@ bash scripts/start-mongo.sh
         </p>
         <template class="notes"
           >Dashboard hat bewusst keine gefälschten Erfolgszustände: bei
-          fehlender MongoDB erscheint offline bzw. ein Fehler; SQLite bleibt
-          nutzbar. Neue Demo-Varianten werden initial mit 24 Datensätzen
+          fehlender Datenbank erscheint offline bzw. ein Fehler; die andere
+          bleibt nutzbar. Neue Demo-Varianten werden initial mit 24 Datensätzen
           gefüllt. Der Seed-Button ergänzt 24 weitere, ohne existierende
           Sammlung zu löschen. Pro Variante eigener Datenbestand, keine
           automatische Synchronisierung; Gleichheit ist Aufgabe des Benchmarks.
@@ -1954,8 +1952,8 @@ bash scripts/start-mongo.sh
           </div>
         </div>
         <p class="note">
-          Lokal unter /benchmark. Die 405 ursprünglichen DTO-Messungen bleiben
-          als eigene Referenzserie erhalten.
+          Lokal unter /benchmark. Die 1.350 DTO-Messungen der Referenzserie
+          bleiben als eigene Referenzserie erhalten.
         </p>
         <template class="notes"
           >Inspiriert von hannahfluch/zoo-db. Das Labor hat eigene Fixtures in
@@ -1972,27 +1970,31 @@ bash scripts/start-mongo.sh
         data-title="Write-Isolation auf Standalone MongoDB"
       >
         <p class="eyebrow">ADR 09 · VERWERFEN OHNE REPLICA SET</p>
-        <h2>Testschreibzugriffe<br />bekommen eine eigene Kopie.</h2>
+        <h2>Testschreibzugriffe<br />werden verworfen.</h2>
         <div class="flow">
           <div class="box">
             Fixtures<small>Persistenter Ausgangszustand</small>
           </div>
           <span class="connector">→</span>
           <div class="box accent">
-            Wegwerfkopie<small>Query messen, vollständig ausführen</small>
+            Isoliert ausführen<small
+              >PostgreSQL: Transaktion · MongoDB: Wegwerfkopie</small
+            >
           </div>
           <span class="connector">→</span>
           <div class="box">
-            Cleanup<small>Kopie löschen, Fixtures erhalten</small>
+            Verwerfen<small
+              >Rollback bzw. Kopie löschen, Fixtures erhalten</small
+            >
           </div>
         </div>
         <div class="two">
           <div class="box">
-            <h3>Warum Kopien?</h3>
+            <h3>Rollback oder Kopie?</h3>
             <p>
-              Ein Rollback bräuchte Transaktionen. Unser Standalone-MongoDB
-              unterstützt keine Multi-Dokument-Transaktionen. Kopien liefern die
-              gewünschte Verwerfen-Semantik.
+              PostgreSQL rollt die Transaktion zurück. Unser Standalone-MongoDB
+              unterstützt keine Multi-Dokument-Transaktionen; dort liefern
+              Kopien die gewünschte Verwerfen-Semantik.
             </p>
           </div>
           <div class="box">
@@ -2005,23 +2007,24 @@ bash scripts/start-mongo.sh
           </div>
         </div>
         <p class="note">
-          Parallele Schreibtests konkurrieren um Ressourcen, aber nicht um
+          Parallele Mongo-Schreibtests konkurrieren um Ressourcen, aber nicht um
           dieselben Dokumente. Kopien benötigen zusätzlichen Speicher und wärmen
           Caches.
         </p>
         <template class="notes"
-          >SQLite kopiert mit Connection.backup, MongoDB übernimmt Dokumente,
-          Schema und Zusatzindex in einen eindeutigen temporären Namespace. Alle
-          k6-Writes und unbestätigten Einzelmutationen laufen dort. Bei Fehlern
-          wird die Kopie im finally entfernt. Ein harter Prozessabbruch kann
-          temporäre Namespaces hinterlassen. Bestätigte Rohwrites speichern
-          direkt im Benchmark-Datenbestand; die UI verlangt Bestätigung. Sie
-          können fachliche Beziehungen verändern. SQL-Editoren werden durch
-          einen Authorizer beschränkt, Mongo-Ausdrücke durch einen
-          Literale-Parser ohne eval. Das gemeinsame Gate sperrt konkurrierende
-          HTTP-Jobs und Sammlungswrites während Benchmarks. Interne k6-Requests
-          benötigen ein kurzlebiges Token; Indexe werden nach dem letzten
-          laufenden Request restauriert.</template
+          >PostgreSQL führt den Editor als Rolle pokelab_editor mit genau einem
+          vorbereiteten Statement aus. MongoDB übernimmt Dokumente, Schema und
+          Zusatzindex in einen eindeutigen temporären Namespace. Alle k6-Writes
+          und unbestätigten Einzelmutationen laufen dort. Bei Fehlern wird die
+          Kopie im finally entfernt. Ein harter Prozessabbruch kann temporäre
+          Namespaces hinterlassen. Bestätigte Rohwrites speichern direkt im
+          Benchmark-Datenbestand; die UI verlangt Bestätigung. Sie können
+          fachliche Beziehungen verändern. SQL-Editoren werden durch einen
+          Authorizer beschränkt, Mongo-Ausdrücke durch einen Literale-Parser
+          ohne eval. Das gemeinsame Gate sperrt konkurrierende HTTP-Jobs und
+          Sammlungswrites während Benchmarks. Interne k6-Requests benötigen ein
+          kurzlebiges Token; Indexe werden nach dem letzten laufenden Request
+          restauriert.</template
         >
       </section>
       <section class="slide" data-title="Statistik und Live-Monitoring">
@@ -2069,8 +2072,8 @@ bash scripts/start-mongo.sh
           Unabhängigkeitsmodell behauptet. InfluxDB/Grafana sind ein optionales
           Compose-Profil, keine Voraussetzung für lokale Tests. Die tatsächliche
           neue Validierung enthält echte k6-Läufe, Mehr-VU-Tests, unveränderte
-          Fixture-Digests und wiederhergestellte Indexzustände. Die alten 405
-          Benchmarkwerte werden nicht als neue k6-Ergebnisse ausgegeben. Details
+          Fixture-Digests und wiederhergestellte Indexzustände. Die 1.350
+          Referenzwerte werden nicht als neue k6-Ergebnisse ausgegeben. Details
           und Befehle: docs/benchmark-workbench.md.</template
         >
       </section>
@@ -2087,9 +2090,9 @@ bash scripts/start-mongo.sh
             <th>Konsequenz / Alternative</th>
           </tr>
           <tr>
-            <td>SQLite als Baseline</td>
-            <td>Geringer Setup-Aufwand, relational</td>
-            <td>Prozess vs. Server; PostgreSQL als Folgestudie</td>
+            <td>PostgreSQL als Baseline</td>
+            <td>Relationaler Server, per Podman reproduzierbar</td>
+            <td>Zwei Container; andere Durability als MongoDB</td>
           </tr>
           <tr>
             <td>Python ohne ORM</td>
@@ -2175,8 +2178,8 @@ bash scripts/start-mongo.sh
             ><a
               href="https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/bulk-write/"
               >PyMongo · Bulk Write Operations</a
-            ><a href="https://www.sqlite.org/foreignkeys.html"
-              >SQLite · Foreign Key Support</a
+            ><a href="https://www.postgresql.org/docs/18/sql-copy.html"
+              >PostgreSQL · COPY</a
             ><a
               href="https://github.com/schletz/Dbi3Sem/tree/master/13_NoSQL/Uebungen/SalesDb/SalesDbGenerator"
               >Unterricht · verlinktes Musterprojekt</a
@@ -2329,7 +2332,7 @@ bash scripts/start-mongo.sh
       show((Number(location.hash.slice(1)) || 1) - 1);
       const DATA = JSON.parse(byId("benchmark-data").textContent);
       const variantNames = {
-        sqlite: "SQLite",
+        postgres: "PostgreSQL",
         mongo_embedded: "Embedded",
         mongo_indexed: "+ Index",
         mongo_schema: "+ Schema",
@@ -2463,8 +2466,8 @@ bash scripts/start-mongo.sh
                 DATA.run_id +
                 " · " +
                 DATA.config.repeats +
-                " Wiederholungen · SQLite " +
-                DATA.environment.sqlite +
+                " Wiederholungen · PostgreSQL " +
+                DATA.environment.postgres +
                 " · MongoDB " +
                 DATA.environment.mongodb),
           );

@@ -1,4 +1,4 @@
-# PokéLab — SQLite vs. MongoDB
+# PokéLab — PostgreSQL vs. MongoDB
 
 Eine ausführbare DBI-Projektabgabe mit Pokémon-Sammlung, relationalem Referenzmodell, echten MongoDB-Adaptern, geprüftem CRUD-Benchmark und einer **eigenständigen deutschen HTML-Präsentation mit 27 Folien**.
 
@@ -16,40 +16,40 @@ just db
 just serve
 ```
 
-`shell.nix` stellt Python mit PyMongo, k6, Just, Chromium/Playwright für die Browserchecks sowie `ruff` und `prettier` bereit. `just db` startet MongoDB per `podman compose` und wartet auf den Healthcheck; `just down` stoppt alle Container, die Volumes bleiben erhalten. `just --list` zeigt alle Rezepte. MongoDB bindet nur an `127.0.0.1:27017`, ohne Datenbank-Login; nicht öffentlich exponieren.
+`shell.nix` stellt Python mit psycopg und PyMongo, k6, Just, Chromium/Playwright für die Browserchecks sowie `ruff` und `prettier` bereit. `just db` startet PostgreSQL und MongoDB per `podman compose` und wartet auf den Healthcheck; `just down` stoppt alle Container, die Volumes bleiben erhalten. `just --list` zeigt alle Rezepte. PostgreSQL bindet an `127.0.0.1:5432` (Login `pokelab`/`pokelab`, SQL-Editor `pokelab_editor`), MongoDB an `127.0.0.1:27017` ohne Login; beides nicht öffentlich exponieren.
 
 ## Start ohne Nix
 
 Voraussetzungen: Python 3.11 oder neuer und Podman (oder Docker) mit Compose.
 
 ```bash
-podman compose up -d --wait mongo
+podman compose up -d --wait mongo postgres
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m pokelab.server
 ```
 
-Unter Windows PowerShell die Umgebung mit `.venv\Scripts\Activate.ps1` aktivieren. Ein anderer MongoDB-Server lässt sich über `MONGO_URI` verwenden; die Kennung muss Datenbanken anlegen/löschen sowie Schema und Indexe verwalten dürfen. Zugangsdaten nicht einchecken. Ein Cloudvergleich ist **nicht implementiert oder als Bonus beansprucht**.
+Unter Windows PowerShell die Umgebung mit `.venv\Scripts\Activate.ps1` aktivieren. Andere Server lassen sich über `POSTGRES_URI`, `POSTGRES_EDITOR_URI` und `MONGO_URI` verwenden; die Kennung muss Datenbanken anlegen/löschen sowie Schema und Indexe verwalten dürfen. Zugangsdaten nicht einchecken. Ein Cloudvergleich ist **nicht implementiert oder als Bonus beansprucht**.
 
 ## Benchmark ausführen
 
 ```bash
-# Kompletter Abgabelauf: 405 geprüfte Messungen
-python -m pokelab.benchmark --sizes 100 1000 100000 --repeats 3
+# Kompletter Abgabelauf: 1.350 geprüfte Messungen; ersetzt results/reference.* und die Foliendaten
+just bench-full
 
 # Schneller Funktionstest aller Varianten
 python -m pokelab.benchmark --sizes 100 --repeats 1 --output results/local-smoke.json
 
-# SQLite allein, auch ohne PyMongo/MongoDB lauffähig
-python -m pokelab.benchmark --variants sqlite --sizes 10 1000 --repeats 3 --output results/local-sqlite.json
+# Nur PostgreSQL
+python -m pokelab.benchmark --variants postgres --sizes 10 1000 --repeats 3 --output results/local-postgres.json
 ```
 
 Größen zwischen 10 und 100.000, 1–20 CLI-Wiederholungen, frei wählbare Varianten und Seed (`--seed`) sind möglich. Auf dem Referenzrechner dauerte der vollständige Lauf mehrere Minuten. Nur einen Runner gleichzeitig starten und während der Messung keine CRUD-Aktionen durchführen.
 
 | Variante | Struktur | Zusatz |
 | --- | --- | --- |
-| `sqlite` | species, moves, captures, capture_moves | Foreign Keys, WAL, FULL synchronous |
+| `postgres` | species, moves, captures, capture_moves | Foreign Keys, `synchronous_commit=on`, eigenes Schema pro Lauf |
 | `mongo_embedded` | Fang mit eingebetteter Spezies und Attacken | Nur obligatorischer `_id`-Index |
 | `mongo_indexed` | Dasselbe Embedded-Modell | Index `(region ASC, level DESC, id ASC)` |
 | `mongo_schema` | Dasselbe Embedded-Modell | Striktes BSON-JSON-Schema |
@@ -63,7 +63,7 @@ Ein Testfall entspricht einem Fang, nicht einer physischen Zeile. Bei 100.000 F�
 | --- | --- |
 | Mindestens 3 Tabellen, m:n, skalierbarer Seed | `pokelab/schema.sql`, `pokelab/domain.py` |
 | Frontendoptimiertes Embedded-Modell | `docs/embedded.example.json`, `pokelab/stores.py` |
-| Insert bei 100 / 1.000 / 100.000 | Referenzbericht mit drei Wiederholungen |
+| Insert bei 100 / 1.000 / 100.000 | Referenzbericht mit zehn Wiederholungen |
 | 4 Finds | Vollständig, Filter, Filter+Projektion, Filter+Projektion+Sortierung |
 | 2 Updates | `favorite=true` mit Filter; `reviewed=true` ohne Filter |
 | Delete mit Filter | Kanto und Level ≥ 50; SQL-Cascade eingeschlossen |
@@ -89,9 +89,9 @@ Das Repository war leer; die neue Pokémon-Baseline wurde vom Auftraggeber freig
 
 Filter: `region='Kanto' AND level>=50`. Projektion: `id,nickname,level,region`. Sortierung: `level DESC,id ASC`. Aggregation: Anzahl und ganzzahlige Levelsumme pro Speziestyp. Die vier Reads und Aggregation laufen vor den Updates und Delete.
 
-MongoDB schreibt geordnete Batches zu 1.000 mit `w=1,j=true`; SQLite schreibt in einer Transaktion pro Insert. Die Atomicity-Garantien sind somit **nicht identisch**. MongoDB läuft als Standalone; keine Multi-Dokument-Transaktionen. SQLite arbeitet im Prozess, MongoDB über das Client/Server-Protokoll. Die Zahlen messen das konkrete Anwendungsszenario, nicht eine allgemeine Überlegenheit von SQL oder NoSQL. Seed, DDL, Indexaufbau und Negativtests sind nicht Bestandteil der gemeldeten CRUD-Zeiten. Index-Pflege und Schema-Validierung während Writes sind Bestandteil.
+MongoDB schreibt geordnete Batches zu 1.000 mit `w=1,j=true`; PostgreSQL schreibt jeden Insert als eine Transaktion per `COPY`. Die Atomicity-Garantien sind somit **nicht identisch**. MongoDB läuft als Standalone; keine Multi-Dokument-Transaktionen. Beide Datenbanken laufen als Server über Loopback. Die Zahlen messen das konkrete Anwendungsszenario, nicht eine allgemeine Überlegenheit von SQL oder NoSQL. Seed, DDL, Indexaufbau und Negativtests sind nicht Bestandteil der gemeldeten CRUD-Zeiten. Index-Pflege und Schema-Validierung während Writes sind Bestandteil.
 
-Caches werden nicht geleert; auch Zustandstests wärmen sie. Drei Wiederholungen reichen für eine erste Beobachtung, nicht für belastbare Tail-Latency-Aussagen. `p95` ist nearest-rank und bei drei Samples gleich dem Maximum. Der Referenzlauf entstand auf einem Entwicklungsrechner, ohne isolierte Lastkontrolle. CPU-/I/O-Konkurrenz, andere Maschinen und MongoDB-Versionen können Ergebnisse deutlich ändern.
+Caches werden nicht geleert; auch Zustandstests wärmen sie. Zehn Wiederholungen machen den Median stabiler, reichen aber nicht für belastbare Tail-Latency-Aussagen. `p95` ist nearest-rank und bei zehn Samples weiterhin gleich dem Maximum. Der Referenzlauf entstand auf einem Entwicklungsrechner, ohne isolierte Lastkontrolle. CPU-/I/O-Konkurrenz, andere Maschinen und MongoDB-Versionen können Ergebnisse deutlich ändern.
 
 ## Ergebnisse und Präsentation aktualisieren
 
@@ -112,16 +112,16 @@ Der Import akzeptiert nur erfolgreiche, vollständig geprüfte Reports. Die unve
 
 ```bash
 python -m unittest discover -s tests -v
-RUN_MONGO_TESTS=1 python -m unittest discover -s tests -v
+RUN_POSTGRES_TESTS=1 RUN_MONGO_TESTS=1 python -m unittest discover -s tests -v
 
 # Zusätzlich laufender HTTP-Server erforderlich:
-RUN_MONGO_TESTS=1 RUN_HTTP_TESTS=1 python -m unittest discover -s tests -v
+RUN_POSTGRES_TESTS=1 RUN_MONGO_TESTS=1 RUN_HTTP_TESTS=1 python -m unittest discover -s tests -v
 
 # Zusätzlich echte k6-Suites und Streaming prüfen (k6 aus nix-shell oder K6_BIN):
-RUN_MONGO_TESTS=1 RUN_HTTP_TESTS=1 RUN_K6_TESTS=1 python -m unittest discover -s tests -v
+RUN_POSTGRES_TESTS=1 RUN_MONGO_TESTS=1 RUN_HTTP_TESTS=1 RUN_K6_TESTS=1 python -m unittest discover -s tests -v
 ```
 
-Ohne `RUN_MONGO_TESTS=1` werden reale Mongo-Tests ausdrücklich übersprungen; ohne `RUN_HTTP_TESTS=1` die HTTP-Tests. Kein In-Memory-Mock wird als echter Mongo-Test ausgegeben. HTTP-Tests legen eigene Datensätze an und löschen sie wieder; sie können leere Demo-Varianten initialisieren. Der Server bleibt bei Ausfall von MongoDB startbar, zeigt den Offlinezustand und liefert Fehlermeldungen statt simuliertem Erfolg.
+Ohne `RUN_POSTGRES_TESTS=1` bzw. `RUN_MONGO_TESTS=1` werden reale Datenbanktests ausdrücklich übersprungen; ohne `RUN_HTTP_TESTS=1` die HTTP-Tests. Kein In-Memory-Mock wird als echter Mongo-Test ausgegeben. HTTP-Tests legen eigene Datensätze an und löschen sie wieder; sie können leere Demo-Varianten initialisieren. Der Server bleibt bei Ausfall einer Datenbank startbar, zeigt den Offlinezustand und liefert Fehlermeldungen statt simuliertem Erfolg.
 
 Optionaler Browsercheck: Playwright für Python und Chromium installieren, dann `python scripts/browser_check.py`. Der Browsercheck nutzt das `chromium`-Programm aus PATH, prüft UI-CRUD, Charts, Folien, Mobile und Offlinebetrieb und schreibt Screenshots/PDF nach `.runtime/browser/`. Diese QA-Abhängigkeiten sind nicht für den Betrieb erforderlich. Die tatsächlich ausgeführten Checks stehen in [`VALIDATION.md`](VALIDATION.md).
 
@@ -131,7 +131,7 @@ Optionaler Browsercheck: Playwright für Python und Chromium installieren, dann 
 pokelab/
   domain.py       # Kataloge, deterministischer Seed, Eingabeprüfung
   schema.sql      # Relationales DDL
-  stores.py       # SQLite- und MongoDB-Adapter, JSON Schema
+  stores.py       # PostgreSQL- und MongoDB-Adapter, JSON Schema
   benchmark.py    # Messung, Gleichheitsprüfung, Statistik, JSON/CSV
   server.py       # Lokale API, Demo-CRUD, Hintergrundjob
 web/
@@ -154,6 +154,7 @@ API: `GET /api/health`, `GET /api/catalog`, `GET /api/results`, `GET/POST /api/b
 - [MongoDB Compound Indexes](https://www.mongodb.com/docs/manual/core/indexes/index-types/index-compound/)
 - [MongoDB Write Concern](https://www.mongodb.com/docs/manual/reference/write-concern/)
 - [PyMongo Bulk Writes](https://www.mongodb.com/docs/languages/python/pymongo-driver/current/crud/bulk-write/)
-- [SQLite Foreign Keys](https://www.sqlite.org/foreignkeys.html)
-- [SQLite synchronous / WAL](https://www.sqlite.org/pragma.html#pragma_synchronous)
+- [PostgreSQL COPY](https://www.postgresql.org/docs/18/sql-copy.html)
+- [PostgreSQL PREPARE](https://www.postgresql.org/docs/18/sql-prepare.html)
+- [psycopg Transactions](https://www.psycopg.org/psycopg3/docs/basic/transactions.html)
 - [Musterprojekt aus der Aufgabenstellung](https://github.com/schletz/Dbi3Sem/tree/master/13_NoSQL/Uebungen/SalesDb/SalesDbGenerator); diese Implementierung ist eigenständig, kein Port dieses Codes.
