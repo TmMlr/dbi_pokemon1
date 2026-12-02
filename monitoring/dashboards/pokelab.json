@@ -1,12 +1,12 @@
 {
   "uid": "pokelab-benchmarks",
-  "title": "Pok\u00e9Lab \u00b7 Benchmarks",
+  "title": "PokéLab · Benchmarks",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "5s",
   "timezone": "browser",
   "time": {
-    "from": "now-30m",
+    "from": "now-1h",
     "to": "now"
   },
   "tags": [
@@ -31,15 +31,16 @@
           "text": "All",
           "value": "$__all"
         },
-        "multi": false
+        "multi": false,
+        "sort": 2
       }
     ]
   },
   "panels": [
     {
       "id": 1,
-      "title": "Datenbankoperation \u00b7 Mittelwert",
-      "type": "timeseries",
+      "title": "Requests",
+      "type": "stat",
       "datasource": {
         "type": "influxdb",
         "uid": "pokelab"
@@ -47,150 +48,434 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 12,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ms"
-        },
-        "overrides": []
+        "w": 4,
+        "h": 5
       },
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
-          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+          "query": "SELECT sum(\"value\") FROM \"pokelab_requests\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY \"database\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_database"
         }
       ],
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom"
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          }
         },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "postgres|sqlite"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#336791"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*(on|index)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0b7a3e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*schema"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7cc59a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#13aa52"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_referenced"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b08a2e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
       }
     },
     {
       "id": 2,
-      "title": "Gesamte Operation \u00b7 Mittelwert",
-      "type": "timeseries",
+      "title": "Success rate",
+      "type": "stat",
       "datasource": {
         "type": "influxdb",
         "uid": "pokelab"
       },
       "gridPos": {
-        "x": 12,
+        "x": 4,
         "y": 0,
-        "w": 12,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ms"
-        },
-        "overrides": []
+        "w": 4,
+        "h": 5
       },
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"pokelab_operation_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
-          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+          "query": "SELECT mean(\"value\") FROM \"pokelab_success\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY \"database\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_database"
         }
       ],
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom"
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.95
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
         },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
       }
     },
     {
       "id": 3,
-      "title": "Vorbereitung / Kopie",
-      "type": "timeseries",
+      "title": "DB time p95",
+      "type": "stat",
       "datasource": {
         "type": "influxdb",
         "uid": "pokelab"
       },
       "gridPos": {
-        "x": 0,
-        "y": 9,
-        "w": 12,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ms"
-        },
-        "overrides": []
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 5
       },
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"pokelab_preparation_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
-          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+          "query": "SELECT percentile(\"value\",95) FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY \"database\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_database"
         }
       ],
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom"
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2
         },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "postgres|sqlite"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#336791"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*(on|index)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0b7a3e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*schema"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7cc59a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#13aa52"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_referenced"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b08a2e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
       }
     },
     {
       "id": 4,
-      "title": "HTTP-Laufzeit \u00b7 p95",
-      "type": "timeseries",
+      "title": "DB time median",
+      "type": "stat",
       "datasource": {
         "type": "influxdb",
         "uid": "pokelab"
       },
       "gridPos": {
-        "x": 12,
-        "y": 9,
-        "w": 12,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ms"
-        },
-        "overrides": []
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 5
       },
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
           "rawQuery": true,
-          "query": "SELECT percentile(\"value\",95) FROM \"http_req_duration\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
-          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+          "query": "SELECT median(\"value\") FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY \"database\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_database"
         }
       ],
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom"
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2
         },
-        "tooltip": {
-          "mode": "multi"
-        }
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "postgres|sqlite"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#336791"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*(on|index)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0b7a3e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*schema"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7cc59a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#13aa52"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_referenced"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b08a2e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name"
       }
     },
     {
       "id": 5,
-      "title": "Abgeschlossene Requests",
+      "title": "DB time during the run (mean, per database and index mode)",
       "type": "timeseries",
       "datasource": {
         "type": "influxdb",
@@ -198,71 +483,361 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 18,
-        "w": 12,
+        "y": 5,
+        "w": 24,
         "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short"
-        },
-        "overrides": []
       },
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
           "rawQuery": true,
-          "query": "SELECT sum(\"value\") FROM \"pokelab_requests\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
-          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+          "query": "SELECT mean(\"value\") FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"index_mode\" fill(null)",
+          "resultFormat": "time_series",
+          "alias": "$tag_database index=$tag_index_mode"
         }
       ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": true,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "postgres|sqlite"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#336791"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*(on|index)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0b7a3e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*schema"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7cc59a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#13aa52"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_referenced"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b08a2e"
+                }
+              }
+            ]
+          }
+        ]
+      },
       "options": {
         "legend": {
           "displayMode": "table",
-          "placement": "bottom"
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max"
+          ]
         },
         "tooltip": {
-          "mode": "multi"
+          "mode": "multi",
+          "sort": "desc"
         }
       }
     },
     {
       "id": 6,
-      "title": "Erfolgsanteil",
-      "type": "timeseries",
+      "title": "Median vs p95 per database and operation",
+      "type": "bargauge",
       "datasource": {
         "type": "influxdb",
         "uid": "pokelab"
       },
       "gridPos": {
-        "x": 12,
-        "y": 18,
-        "w": 12,
-        "h": 9
-      },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit"
-        },
-        "overrides": []
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 14
       },
       "targets": [
         {
           "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
           "rawQuery": true,
-          "query": "SELECT mean(\"value\") FROM \"pokelab_success\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY time($__interval), \"database\", \"operation\", \"index_mode\" fill(null)",
-          "alias": "$tag_database \u00b7 $tag_operation \u00b7 $tag_index_mode"
+          "query": "SELECT median(\"value\") FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY \"database\", \"operation\", \"index_mode\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_database / $tag_operation / index=$tag_index_mode median"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
+          "rawQuery": true,
+          "query": "SELECT percentile(\"value\",95) FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY \"database\", \"operation\", \"index_mode\"",
+          "resultFormat": "time_series",
+          "alias": "$tag_database / $tag_operation / index=$tag_index_mode p95"
         }
       ],
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom"
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          }
         },
-        "tooltip": {
-          "mode": "multi"
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "postgres|sqlite"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#336791"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*(on|index)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#0b7a3e"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded.*schema"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#7cc59a"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_embedded"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#13aa52"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "mongo_referenced"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#b08a2e"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "minVizHeight": 10
+      },
+      "description": "Lower is better. Each bar is one database x operation x index mode."
+    },
+    {
+      "id": 7,
+      "title": "Per operation",
+      "type": "table",
+      "datasource": {
+        "type": "influxdb",
+        "uid": "pokelab"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "influxdb",
+            "uid": "pokelab"
+          },
+          "rawQuery": true,
+          "query": "SELECT count(\"value\") AS \"n\", mean(\"value\") AS \"mean\", median(\"value\") AS \"median\", percentile(\"value\",95) AS \"p95\", max(\"value\") AS \"max\" FROM \"pokelab_database_ms\" WHERE $timeFilter AND \"run_id\" =~ /^$run_id$/ GROUP BY \"operation\", \"database\", \"index_mode\"",
+          "resultFormat": "table"
         }
-      }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "n"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "p95"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background",
+                  "mode": "gradient"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "continuous-GrYlRd"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "p95",
+            "desc": true
+          }
+        ],
+        "cellHeight": "sm"
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            }
+          }
+        }
+      ]
     }
   ]
 }
