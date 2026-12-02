@@ -85,9 +85,7 @@ function guard(fn) {
 function renderResults() {
   const size = Number($("#chart-size").value),
     operation = selectedOperation;
-  // Each row marks its fastest variant and shows the others as a factor of it;
-  // --heat grows linearly with that factor and saturates at 3× for the heatmap.
-  const heat = (ratio) => Math.min((ratio - 1) / 2, 1).toFixed(3);
+  // Each row marks its fastest variant and shows the others as a factor of it.
   $("#result-table").innerHTML = Object.entries(operations)
     .map(([op, label]) => {
       const cells = variants.map((v) =>
@@ -101,8 +99,8 @@ function renderResults() {
           !r
             ? '<td class="missing">—</td>'
             : r.median_ms === best
-              ? `<td class="best" style="--heat:0">${format(r.median_ms)}</td>`
-              : `<td style="--heat:${heat(r.median_ms / best)}">${format(r.median_ms)}<small>×${format(r.median_ms / best)}</small></td>`,
+              ? `<td class="best">${format(r.median_ms)}</td>`
+              : `<td>${format(r.median_ms)}<small>×${format(r.median_ms / best)}</small></td>`,
         )
         .join("")}</tr>`;
     })
@@ -222,14 +220,6 @@ function renderQuery(operation) {
   for (const model of ["postgres", "embedded", "referenced"])
     $("#query-" + model).textContent = query ? query[model] : "…";
 }
-document.querySelectorAll("[data-mode]").forEach((button) =>
-  button.addEventListener("click", () => {
-    document
-      .querySelectorAll("[data-mode]")
-      .forEach((b) => b.classList.toggle("active", b === button));
-    $(".matrix").classList.toggle("heat", button.dataset.mode === "heat");
-  }),
-);
 $("#result-table").addEventListener("click", (event) => {
   const row = event.target.closest("tr[data-operation]");
   if (!row) return;
