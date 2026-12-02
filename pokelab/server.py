@@ -125,20 +125,20 @@ def run_job(options):
         )
         # Dashboard runs are kept next to the reference instead of replacing it.
         save(result, RESULTS / ("local-" + result["run_id"] + ".json"))
-        with JOB_LOCK:
-            JOB.update(status="completed", run_id=result["run_id"])
+        outcome = {"status": "completed", "run_id": result["run_id"]}
     except Exception as exc:
-        with JOB_LOCK:
-            # Do not echo connection strings or driver errors into browser responses.
-            JOB.update(
-                status="failed",
-                error=f"Benchmark fehlgeschlagen ({type(exc).__name__}). Details im Server-Terminal.",
-            )
+        # Do not echo connection strings or driver errors into browser responses.
+        outcome = {
+            "status": "failed",
+            "error": f"Benchmark fehlgeschlagen ({type(exc).__name__}). Details im Server-Terminal.",
+        }
         import traceback
 
         traceback.print_exc()
-    finally:
-        BENCH_GATE.release()
+    # Release first, so a client that sees the final status can write again.
+    BENCH_GATE.release()
+    with JOB_LOCK:
+        JOB.update(outcome)
 
 
 class Handler(BaseHTTPRequestHandler):
