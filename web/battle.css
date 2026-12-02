@@ -60,9 +60,6 @@
 #side-opponent .fighter {
   order: 2;
 }
-#side-player .creature {
-  transform: scaleX(-1);
-}
 .fighter {
   position: relative;
 }

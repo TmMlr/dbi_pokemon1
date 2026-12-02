@@ -92,26 +92,18 @@ function renderCatalog() {
 
 // Battle state: both sides, the move buttons and the log.
 
-// Original creature drawing: one body, recolored per type, with a type accent.
-const accents = {
-  Fire: '<path d="M70 30c-6-10 2-18 0-26 10 8 14 18 8 28z" fill="#f6b13c"/>',
-  Water: '<path d="M50 18c-8 0-14-8-10-16 6 4 16 6 20 14z" fill="#9fd0f2"/>',
-  Grass:
-    '<path d="M50 22c-2-12 6-20 18-20-2 12-8 18-18 20zM50 22c-4-8-12-12-20-10 2 8 10 12 20 10z" fill="#9ad07a"/>',
-  Electric:
-    '<path d="M30 24l-6-16 8 4 2-10 6 18-8-4z" fill="#ffe26a" stroke="#8a6d00" stroke-width="1.5"/>',
-  Ghost:
-    '<path d="M20 86q8 8 15 0t15 0 15 0 15 0" fill="none" stroke="#fff" stroke-width="3" opacity=".6"/>',
-  Dragon: '<path d="M34 22l-6-16 12 12zM66 22l6-16-12 12z" fill="#e8e2c8"/>',
-  Fairy:
-    '<path d="M50 4l3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z" fill="#ffd1ea"/>',
-  Dark: '<path d="M28 26l-4-20 14 14zM72 26l4-20-14 14z" fill="currentColor"/>',
-  Psychic: '<circle cx="50" cy="34" r="5" fill="#ffd6f0" stroke="#fff"/>',
-  Normal:
-    '<circle cx="30" cy="22" r="8" fill="currentColor"/><circle cx="70" cy="22" r="8" fill="currentColor"/>',
+// Each fighter is drawn as its database: a cylinder in the variant colour.
+const dbLabels = {
+  postgres: "SQL",
+  mongo_embedded: "Embed",
+  mongo_indexed: "Index",
+  mongo_schema: "Schema",
+  mongo_referenced: "Ref",
 };
-function creature(type) {
-  return `<svg class="creature" viewBox="0 0 100 100" style="color:${typeColors[type] || "#888"}" aria-hidden="true">${accents[type] || ""}<ellipse cx="50" cy="60" rx="34" ry="30" fill="currentColor"/><ellipse cx="50" cy="70" rx="20" ry="15" fill="#fff" opacity=".35"/><circle cx="62" cy="52" r="6" fill="#222"/><circle cx="64" cy="50" r="2" fill="#fff"/><circle cx="40" cy="52" r="6" fill="#222"/><circle cx="42" cy="50" r="2" fill="#fff"/><path d="M46 64q5 4 10 0" stroke="#222" stroke-width="2" fill="none"/><ellipse cx="34" cy="89" rx="8" ry="4" fill="currentColor"/><ellipse cx="66" cy="89" rx="8" ry="4" fill="currentColor"/></svg>`;
+function database(variant) {
+  const disk = (y) =>
+    `<path d="M14 ${y}v14c0 7 16 12 36 12s36-5 36-12V${y}" fill="currentColor"/><ellipse cx="50" cy="${y}" rx="36" ry="12" fill="currentColor"/><ellipse cx="50" cy="${y}" rx="36" ry="12" fill="#fff" opacity=".25"/>`;
+  return `<svg class="creature" viewBox="0 0 100 100" style="color:var(--${colors[variant]})" aria-hidden="true">${disk(62)}${disk(42)}${disk(22)}<text x="50" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">${dbLabels[variant]}</text></svg>`;
 }
 
 // 48 cells stand for the side's 1,000 captures; every seventh one matches
@@ -135,7 +127,7 @@ function renderSide(side, state, battle) {
     .join("");
   const lost = battle.winner && battle.winner !== side;
   $(`#side-${side}`).innerHTML =
-    `<div class="fighter${lost ? " lost" : ""}">${creature(active.species.type)}</div>` +
+    `<div class="fighter${lost ? " lost" : ""}">${database(state.variant)}</div>` +
     `<div class="status"><div class="status-top"><strong>${escapeHTML(active.nickname)}</strong><span>Lv. ${active.level}</span></div>` +
     `<div class="status-meta"><span class="fine">${escapeHTML(active.species.name)} · ${sideNames[side]}</span><ol class="team">${team}</ol></div>` +
     `<div class="hp"><span class="hp-bar"><i style="width:${share(active)}%"></i></span><span>${active.hp}/${active.max_hp} KP</span></div>` +
