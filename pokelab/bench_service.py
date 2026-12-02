@@ -1,4 +1,5 @@
 """Benchmark workbench: individual jobs, isolated writes, k6 and request statistics."""
+
 from copy import deepcopy
 from datetime import datetime, timezone
 import hmac
@@ -45,18 +46,25 @@ def validate_request(data):
     request = deepcopy(data)
     action = request.get("action")
     fields = {
-        "insert": {"count", "seed"}, "reset": {"confirm"}, "indexes": {"enabled"},
-        "query": {"queryId", "commit"}, "custom": {"sql", "mongo", "mongoRef", "commit"},
+        "insert": {"count", "seed"},
+        "reset": {"confirm"},
+        "indexes": {"enabled"},
+        "query": {"queryId", "commit"},
+        "custom": {"sql", "mongo", "mongoRef", "commit"},
         "suite": {"iterations", "vus", "indexes", "workload", "insertCount", "seed"},
     }
     if action not in fields or set(request) - (fields[action] | {"action", "target"}):
         raise ValueError("Unbekannte Aktion oder unerlaubte Felder.")
     request.setdefault("target", "all")
     selected = targets(request["target"])
+
     def integer(key, default, low, high):
         value = request.setdefault(key, default)
         if type(value) is not int or not low <= value <= high:
-            raise ValueError(f"{key}: ganze Zahl zwischen {low} und {high} erforderlich.")
+            raise ValueError(
+                f"{key}: ganze Zahl zwischen {low} und {high} erforderlich."
+            )
+
     if action in ("insert", "suite"):
         integer("seed", 42, 0, 4294967295)
         key = "count" if action == "insert" else "insertCount"
@@ -75,7 +83,13 @@ def validate_request(data):
         raise ValueError("Unbekannte Abfrage.")
     if action == "custom":
         for target in selected:
-            source = request.get("sql" if target == "sqlite" else "mongoRef" if target == "mongo_referenced" else "mongo")
+            source = request.get(
+                "sql"
+                if target == "sqlite"
+                else "mongoRef"
+                if target == "mongo_referenced"
+                else "mongo"
+            )
             if not isinstance(source, str) or not 1 <= len(source.strip()) <= 20000:
                 raise ValueError(f"Editor für {target}: 1–20.000 Zeichen erforderlich.")
             if target != "sqlite":
@@ -87,7 +101,9 @@ def validate_request(data):
             raise ValueError("Virtuelle Nutzer dürfen Iterationen nicht übersteigen.")
         request.setdefault("indexes", "both")
         request.setdefault("workload", "all")
-        if request["indexes"] not in ("on", "off", "both") or request["workload"] not in ("all", "queries", "inserts"):
+        if request["indexes"] not in ("on", "off", "both") or request[
+            "workload"
+        ] not in ("all", "queries", "inserts"):
             raise ValueError("Ungültiger Indexmodus oder Workload.")
     return request
 
@@ -99,6 +115,7 @@ def milliseconds(start):
 def safe_json(value):
     try:
         from bson.json_util import dumps
+
         return json.loads(dumps(value))
     except ImportError:
         return value
@@ -118,7 +135,11 @@ class Workbench:
             self.jobs = json.loads(self.history_file.read_text())[:50]
             for job in self.jobs:
                 if job["status"] == "running":
-                    job.update(status="failed", error="Server während des Laufs beendet.", progress="Unterbrochen")
+                    job.update(
+                        status="failed",
+                        error="Server während des Laufs beendet.",
+                        progress="Unterbrochen",
+                    )
 
     @property
     def busy(self):
@@ -131,7 +152,9 @@ class Workbench:
     def history(self, identifier=None):
         with self.lock:
             if identifier:
-                found = next((job for job in self.jobs if job["id"] == identifier), None)
+                found = next(
+                    (job for job in self.jobs if job["id"] == identifier), None
+                )
                 if found is None:
                     raise BenchError("Lauf nicht gefunden.", 404)
                 return deepcopy(found)
@@ -139,11 +162,21 @@ class Workbench:
 
     def state(self):
         with self.lock:
-            active = {key: self.active[key] for key in ("id", "status", "progress")} if self.active else None
-        return {"databases": self.fixtures.state(), "k6Available": bool(self.k6), "active": active,
-                "busy": self.busy, "grafanaUrl": os.getenv("GRAFANA_URL", ""),
-                "environment": "Lokal · SQLite + MongoDB · isolierte Benchmark-Daten",
-                "writeIsolation": "discarded-copy", "maxPreview": 25}
+            active = (
+                {key: self.active[key] for key in ("id", "status", "progress")}
+                if self.active
+                else None
+            )
+        return {
+            "databases": self.fixtures.state(),
+            "k6Available": bool(self.k6),
+            "active": active,
+            "busy": self.busy,
+            "grafanaUrl": os.getenv("GRAFANA_URL", ""),
+            "environment": "Lokal · SQLite + MongoDB · isolierte Benchmark-Daten",
+            "writeIsolation": "discarded-copy",
+            "maxPreview": 25,
+        }
 
     def persist(self):
         with self.lock:
@@ -154,19 +187,34 @@ class Workbench:
     def start(self, data, base_url):
         request = validate_request(data)
         if request["action"] == "suite" and not self.k6:
-            raise BenchError("k6 nicht verfügbar. Mit nix-shell starten oder K6_BIN setzen.", 503)
+            raise BenchError(
+                "k6 nicht verfügbar. Mit nix-shell starten oder K6_BIN setzen.", 503
+            )
         if not self.gate.acquire(blocking=False):
-            raise BenchError("Ein Benchmark oder eine Datenänderung läuft bereits.", 409)
-        job = {"id": uuid.uuid4().hex, "action": request["action"], "status": "running",
-               "startedAt": datetime.now(timezone.utc).isoformat(), "progress": "Startet …",
-               "result": {"request": request, "operations": [], "writeIsolation": "discarded-copy"}}
+            raise BenchError(
+                "Ein Benchmark oder eine Datenänderung läuft bereits.", 409
+            )
+        job = {
+            "id": uuid.uuid4().hex,
+            "action": request["action"],
+            "status": "running",
+            "startedAt": datetime.now(timezone.utc).isoformat(),
+            "progress": "Startet …",
+            "result": {
+                "request": request,
+                "operations": [],
+                "writeIsolation": "discarded-copy",
+            },
+        }
         with self.lock:
             self.active = job
             self.jobs.insert(0, job)
             self.jobs = self.jobs[:50]
         try:
             self.persist()
-            threading.Thread(target=self.worker, args=(job, request, base_url), daemon=True).start()
+            threading.Thread(
+                target=self.worker, args=(job, request, base_url), daemon=True
+            ).start()
         except Exception:
             with self.lock:
                 self.active = None
@@ -183,14 +231,22 @@ class Workbench:
                 job.update(status="completed", progress="Abgeschlossen")
         except Exception as exc:
             import traceback
+
             traceback.print_exc()
             with self.lock:
                 # Only expose bounded messages; never expose credentials or connection strings.
-                message = str(exc)[:1000] if isinstance(exc, (ValueError, BenchError, sqlite3.Error)) else type(exc).__name__ + ": siehe Serverprotokoll."
+                message = (
+                    str(exc)[:1000]
+                    if isinstance(exc, (ValueError, BenchError, sqlite3.Error))
+                    else type(exc).__name__ + ": siehe Serverprotokoll."
+                )
                 job.update(status="failed", error=message, progress="Fehlgeschlagen")
         finally:
             with self.lock:
-                job.update(durationMs=milliseconds(started), finishedAt=datetime.now(timezone.utc).isoformat())
+                job.update(
+                    durationMs=milliseconds(started),
+                    finishedAt=datetime.now(timezone.utc).isoformat(),
+                )
                 self.active = None
             try:
                 self.persist()
@@ -213,12 +269,16 @@ class Workbench:
                 with self.fixtures.open(target) as store:
                     maxima.append(maximum_id(store))
             started = time.perf_counter_ns()
-            batch = generate(request["count"], request["seed"], max(maxima, default=0) + 1)
+            batch = generate(
+                request["count"], request["seed"], max(maxima, default=0) + 1
+            )
             generation_ms = milliseconds(started)
         for target in selected:
             self.progress(job, f"{target}: {action}")
             if action in ("query", "custom"):
-                result = self.operation(target, request.get("queryId", "custom"), request["commit"], request)
+                result = self.operation(
+                    target, request.get("queryId", "custom"), request["commit"], request
+                )
             else:
                 began = time.perf_counter_ns()
                 with self.fixtures.open(target) as store:
@@ -232,9 +292,17 @@ class Workbench:
                     else:
                         rows = store.insert(batch)
                     database_ms = milliseconds(start_db)
-                    result = {"database": target, "queryId": action, "rows": rows, "databaseMs": database_ms,
-                              "generationMs": generation_ms, "totalMs": milliseconds(began) + generation_ms,
-                              "committed": True, "indexEnabled": index_enabled(store), "preview": []}
+                    result = {
+                        "database": target,
+                        "queryId": action,
+                        "rows": rows,
+                        "databaseMs": database_ms,
+                        "generationMs": generation_ms,
+                        "totalMs": milliseconds(began) + generation_ms,
+                        "committed": True,
+                        "indexEnabled": index_enabled(store),
+                        "preview": [],
+                    }
             with self.lock:
                 job["result"]["operations"].append(safe_json(result))
             self.persist()  # Successful earlier targets remain visible if a later target fails.
@@ -248,19 +316,39 @@ class Workbench:
         source = None
         parsed = None
         if not insert:
-            key = "sql" if target == "sqlite" else "mongoRef" if target == "mongo_referenced" else "mongo"
-            source = (preset.get(key, preset.get("mongo")) if preset else request.get(key))
+            key = (
+                "sql"
+                if target == "sqlite"
+                else "mongoRef"
+                if target == "mongo_referenced"
+                else "mongo"
+            )
+            source = (
+                preset.get(key, preset.get("mongo")) if preset else request.get(key)
+            )
             if target != "sqlite":
                 parsed = Parser(source).parse()
         # Arbitrary SQL is always isolated unless explicitly committed; CTEs can write.
-        write = insert or constraint or (preset["kind"] == "write" if preset else target == "sqlite" or parsed["write"])
+        write = (
+            insert
+            or constraint
+            or (
+                preset["kind"] == "write"
+                if preset
+                else target == "sqlite" or parsed["write"]
+            )
+        )
         isolated = (write and not commit) or constraint
         context = self.fixtures.copy(target) if isolated else self.fixtures.open(target)
         batch, generation_ms = None, 0
         with context as store:
             if insert:
                 start_generation = time.perf_counter_ns()
-                batch = generate(request.get("insertCount", 1000), request.get("seed", 42), maximum_id(store) + 1)
+                batch = generate(
+                    request.get("insertCount", 1000),
+                    request.get("seed", 42),
+                    maximum_id(store) + 1,
+                )
                 generation_ms = milliseconds(start_generation)
             preparation_ms = milliseconds(began) - generation_ms
             indexed = index_enabled(store)
@@ -274,18 +362,43 @@ class Workbench:
                     result = execute_sql(store, source, preview_limit)
                 else:
                     import pymongo
+
                     with pymongo.timeout(120):
                         result = execute_mongo(store, parsed, preview_limit)
             except Exception as exc:
-                expected = constraint and ((target == "sqlite" and isinstance(exc, sqlite3.IntegrityError)
-                                           and getattr(exc, "sqlite_errorname", "") == "SQLITE_CONSTRAINT_PRIMARYKEY")
-                                          or (target != "sqlite" and (getattr(exc, "code", None) == 11000
-                                              or any(e.get("code") == 11000 for e in (getattr(exc, "details", None) or {}).get("writeErrors", [])))))
+                expected = constraint and (
+                    (
+                        target == "sqlite"
+                        and isinstance(exc, sqlite3.IntegrityError)
+                        and getattr(exc, "sqlite_errorname", "")
+                        == "SQLITE_CONSTRAINT_PRIMARYKEY"
+                    )
+                    or (
+                        target != "sqlite"
+                        and (
+                            getattr(exc, "code", None) == 11000
+                            or any(
+                                e.get("code") == 11000
+                                for e in (getattr(exc, "details", None) or {}).get(
+                                    "writeErrors", []
+                                )
+                            )
+                        )
+                    )
+                )
                 if not expected:
                     raise
-                result = {"rows": 0, "modified": 0, "preview": [], "expectedError": {
-                    "code": getattr(exc, "sqlite_errorname", None) if target == "sqlite" else 11000,
-                    "message": "Doppelte Primärschlüssel wurden von der Datenbank abgelehnt."}}
+                result = {
+                    "rows": 0,
+                    "modified": 0,
+                    "preview": [],
+                    "expectedError": {
+                        "code": getattr(exc, "sqlite_errorname", None)
+                        if target == "sqlite"
+                        else 11000,
+                        "message": "Doppelte Primärschlüssel wurden von der Datenbank abgelehnt.",
+                    },
+                }
             else:
                 if constraint:
                     raise AssertionError("Datenbank hat doppelte IDs akzeptiert.")
@@ -293,17 +406,31 @@ class Workbench:
             if insert and store.count() != before_count + len(batch):
                 raise AssertionError("Insert count mismatch")
             cleanup_started = time.perf_counter_ns()
-        return {**result, "database": target, "queryId": query_id, "command": source,
-                "databaseMs": database_ms, "generationMs": generation_ms, "preparationMs": preparation_ms,
-                "cleanupMs": milliseconds(cleanup_started), "totalMs": milliseconds(began),
-                "committed": bool(commit and not constraint), "isolated": isolated, "indexEnabled": indexed}
+        return {
+            **result,
+            "database": target,
+            "queryId": query_id,
+            "command": source,
+            "databaseMs": database_ms,
+            "generationMs": generation_ms,
+            "preparationMs": preparation_ms,
+            "cleanupMs": milliseconds(cleanup_started),
+            "totalMs": milliseconds(began),
+            "committed": bool(commit and not constraint),
+            "isolated": isolated,
+            "indexEnabled": indexed,
+        }
 
     def suite(self, job, request, selected, base_url):
         queries = [q["id"] for q in QUERIES if q["kind"] != "constraint"]
-        operations = (["insert"] if request["workload"] != "queries" else []) + (queries if request["workload"] != "inserts" else [])
+        operations = (["insert"] if request["workload"] != "queries" else []) + (
+            queries if request["workload"] != "inserts" else []
+        )
         original = {}
         with self.lock:
-            job["result"].update(phases=[], originalIndexes=original, restoredIndexes={})
+            job["result"].update(
+                phases=[], originalIndexes=original, restoredIndexes={}
+            )
         # Reads must benchmark actual fixtures, not a silently empty database.
         for target in selected:
             with self.fixtures.open(target) as store:
@@ -311,11 +438,22 @@ class Workbench:
                 with self.lock:
                     original[target] = enabled
                 if request["workload"] != "inserts" and store.count() == 0:
-                    raise ValueError(f"{target} ist leer. Zuerst gemeinsame Testdaten einfügen.")
+                    raise ValueError(
+                        f"{target} ist leer. Zuerst gemeinsame Testdaten einfügen."
+                    )
         try:
-            for indexed in ([False, True] if request["indexes"] == "both" else [request["indexes"] == "on"]):
-                phase = {"indexed": indexed, "indexOperations": [], "results": [], "completed": 0,
-                         "expected": request["iterations"] * len(selected) * len(operations)}
+            for indexed in (
+                [False, True]
+                if request["indexes"] == "both"
+                else [request["indexes"] == "on"]
+            ):
+                phase = {
+                    "indexed": indexed,
+                    "indexOperations": [],
+                    "results": [],
+                    "completed": 0,
+                    "expected": request["iterations"] * len(selected) * len(operations),
+                }
                 with self.lock:
                     job["result"]["phases"].append(phase)
                 for target in selected:
@@ -323,7 +461,13 @@ class Workbench:
                         start = time.perf_counter_ns()
                         set_index(store, indexed)
                         with self.lock:
-                            phase["indexOperations"].append({"database": target, "enabled": indexed, "durationMs": milliseconds(start)})
+                            phase["indexOperations"].append(
+                                {
+                                    "database": target,
+                                    "enabled": indexed,
+                                    "durationMs": milliseconds(start),
+                                }
+                            )
                 start = time.perf_counter_ns()
                 if "sqlite" in selected:
                     with self.fixtures.open("sqlite") as store:
@@ -337,33 +481,82 @@ class Workbench:
                         self.operation(target, operation, False, request, 0)
                 with self.lock:
                     phase["warmupMs"] = milliseconds(start)
-                self.progress(job, f"k6 · Index {'an' if indexed else 'aus'} · 0 / {phase['expected']}")
+                self.progress(
+                    job,
+                    f"k6 · Index {'an' if indexed else 'aus'} · 0 / {phase['expected']}",
+                )
                 token = secrets.token_urlsafe(32)
-                session = {"token": token, "request": request, "targets": selected, "operations": operations,
-                           "samples": [], "phase": phase, "job": job, "inflight": 0, "accepting": True,
-                           "condition": threading.Condition(self.lock), "seen": set()}
+                session = {
+                    "token": token,
+                    "request": request,
+                    "targets": selected,
+                    "operations": operations,
+                    "samples": [],
+                    "phase": phase,
+                    "job": job,
+                    "inflight": 0,
+                    "accepting": True,
+                    "condition": threading.Condition(self.lock),
+                    "seen": set(),
+                }
                 with self.lock:
                     self.session = session
                 try:
                     with tempfile.TemporaryDirectory(prefix="pokelab-k6-") as directory:
                         summary_path = str(Path(directory) / "summary.json")
-                        env = {**os.environ, "BASE_URL": base_url, "BENCHMARK_TOKEN": token,
-                               "DATABASES": ",".join(selected), "OPERATIONS": ",".join(operations),
-                               "ITERATIONS": str(request["iterations"]), "VUS": str(request["vus"]),
-                               "SUMMARY_PATH": summary_path, "RUN_ID": job["id"], "INDEX_MODE": "on" if indexed else "off"}
+                        env = {
+                            **os.environ,
+                            "BASE_URL": base_url,
+                            "BENCHMARK_TOKEN": token,
+                            "DATABASES": ",".join(selected),
+                            "OPERATIONS": ",".join(operations),
+                            "ITERATIONS": str(request["iterations"]),
+                            "VUS": str(request["vus"]),
+                            "SUMMARY_PATH": summary_path,
+                            "RUN_ID": job["id"],
+                            "INDEX_MODE": "on" if indexed else "off",
+                        }
                         if os.getenv("BENCHMARK_INFLUX_URL"):
-                            env.update(K6_OUT="influxdb=" + os.environ["BENCHMARK_INFLUX_URL"], K6_INFLUXDB_PUSH_INTERVAL="1s")
-                        completed = subprocess.run([self.k6, "run", "--quiet", str(ROOT / "benchmarks/workload.js")],
-                                                   env=env, capture_output=True, text=True, timeout=660)
+                            env.update(
+                                K6_OUT="influxdb=" + os.environ["BENCHMARK_INFLUX_URL"],
+                                K6_INFLUXDB_PUSH_INTERVAL="1s",
+                            )
+                        completed = subprocess.run(
+                            [
+                                self.k6,
+                                "run",
+                                "--quiet",
+                                str(ROOT / "benchmarks/workload.js"),
+                            ],
+                            env=env,
+                            capture_output=True,
+                            text=True,
+                            timeout=660,
+                        )
                         with self.lock:
-                            phase["log"] = (completed.stdout + "\n" + completed.stderr)[-20000:]
+                            phase["log"] = (completed.stdout + "\n" + completed.stderr)[
+                                -20000:
+                            ]
                             phase["exitCode"] = completed.returncode
                             if Path(summary_path).exists():
-                                phase["summary"] = json.loads(Path(summary_path).read_text())
+                                phase["summary"] = json.loads(
+                                    Path(summary_path).read_text()
+                                )
                         if completed.returncode:
-                            raise BenchError("k6 fehlgeschlagen. Siehe gespeichertes k6-Protokoll.")
-                        actual = phase.get("summary", {}).get("metrics", {}).get("http_reqs", {}).get("values", {}).get("count")
-                        if actual != phase["expected"] or phase["completed"] != phase["expected"]:
+                            raise BenchError(
+                                "k6 fehlgeschlagen. Siehe gespeichertes k6-Protokoll."
+                            )
+                        actual = (
+                            phase.get("summary", {})
+                            .get("metrics", {})
+                            .get("http_reqs", {})
+                            .get("values", {})
+                            .get("count")
+                        )
+                        if (
+                            actual != phase["expected"]
+                            or phase["completed"] != phase["expected"]
+                        ):
                             raise AssertionError("Unvollständige k6-Messreihe")
                 finally:
                     with self.lock:
@@ -377,10 +570,27 @@ class Workbench:
                         phase["samples"] = samples
                     for target in selected:
                         for operation in operations:
-                            values = [s for s in samples if s["database"] == target and s["queryId"] == operation]
-                            analysis = {"database": target, "queryId": operation,
-                                "analysis": {field: sample_statistics([s[field] for s in values], request["vus"] == 1)
-                                             for field in ("databaseMs", "totalMs", "generationMs", "preparationMs", "cleanupMs")}}
+                            values = [
+                                s
+                                for s in samples
+                                if s["database"] == target and s["queryId"] == operation
+                            ]
+                            analysis = {
+                                "database": target,
+                                "queryId": operation,
+                                "analysis": {
+                                    field: sample_statistics(
+                                        [s[field] for s in values], request["vus"] == 1
+                                    )
+                                    for field in (
+                                        "databaseMs",
+                                        "totalMs",
+                                        "generationMs",
+                                        "preparationMs",
+                                        "cleanupMs",
+                                    )
+                                },
+                            }
                             with self.lock:
                                 phase["results"].append(analysis)
                     self.persist()
@@ -396,17 +606,37 @@ class Workbench:
                 except Exception as exc:
                     errors.append(target + ": " + type(exc).__name__)
             if errors:
-                raise BenchError("Index-Wiederherstellung fehlgeschlagen: " + ", ".join(errors))
+                raise BenchError(
+                    "Index-Wiederherstellung fehlgeschlagen: " + ", ".join(errors)
+                )
 
     def sample(self, token, data):
         with self.lock:
             session = self.session
-            if not session or not session["accepting"] or not isinstance(token, str) or not hmac.compare_digest(token, session["token"]):
+            if (
+                not session
+                or not session["accepting"]
+                or not isinstance(token, str)
+                or not hmac.compare_digest(token, session["token"])
+            ):
                 raise BenchError("Keine aktive k6-Sitzung.", 403)
-            if not isinstance(data, dict) or set(data) != {"database", "queryId", "iteration"}:
+            if not isinstance(data, dict) or set(data) != {
+                "database",
+                "queryId",
+                "iteration",
+            }:
                 raise ValueError("Ungültiger k6-Request.")
-            target, operation, iteration = data["database"], data["queryId"], data["iteration"]
-            if target not in session["targets"] or operation not in session["operations"] or type(iteration) is not int or not 0 <= iteration < session["request"]["iterations"]:
+            target, operation, iteration = (
+                data["database"],
+                data["queryId"],
+                data["iteration"],
+            )
+            if (
+                target not in session["targets"]
+                or operation not in session["operations"]
+                or type(iteration) is not int
+                or not 0 <= iteration < session["request"]["iterations"]
+            ):
                 raise ValueError("Nicht konfigurierte k6-Operation.")
             key = (target, operation, iteration)
             if key in session["seen"]:
@@ -416,9 +646,13 @@ class Workbench:
         try:
             result = self.operation(target, operation, False, session["request"], 0)
             with self.lock:
-                session["samples"].append({key: value for key, value in result.items() if key != "command"})
+                session["samples"].append(
+                    {key: value for key, value in result.items() if key != "command"}
+                )
                 session["phase"]["completed"] += 1
-                session["job"]["progress"] = f"k6 · {session['phase']['completed']} / {session['phase']['expected']} · {target}"
+                session["job"]["progress"] = (
+                    f"k6 · {session['phase']['completed']} / {session['phase']['expected']} · {target}"
+                )
             return result
         finally:
             with self.lock:

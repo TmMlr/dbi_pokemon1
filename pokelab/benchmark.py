@@ -1,4 +1,5 @@
 """Sequential, verified CRUD experiment; timing includes complete DTO materialization."""
+
 import argparse
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -20,19 +21,31 @@ from .domain import aggregate, generate, matches, project
 from .stores import MongoStore, SQLiteStore, VARIANTS, mongo_client
 
 ROOT = Path(__file__).resolve().parents[1]
-OPERATIONS = ("insert", "find_all", "find_filter", "find_projection", "find_sorted",
-              "aggregate", "update_filter", "update_all", "delete_filter")
+OPERATIONS = (
+    "insert",
+    "find_all",
+    "find_filter",
+    "find_projection",
+    "find_sorted",
+    "aggregate",
+    "update_filter",
+    "update_all",
+    "delete_filter",
+)
 
 
 def fingerprint(value, ordered=False):
     if isinstance(value, list) and value and not ordered:
         value = sorted(value, key=lambda x: x.get("id", x.get("type", "")))
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 def schema_checks(store, sample):
     """Bypass API validation deliberately: the real database must reject these."""
     from pymongo.errors import WriteError
+
     cases = []
     mutations = {
         "missing_nickname": lambda d: d.pop("nickname"),
@@ -76,16 +89,29 @@ def summarize(rows):
     summary = []
     keys = sorted({(r["size"], r["variant"], r["operation"]) for r in rows})
     for size, variant, operation in keys:
-        samples = sorted(r["ms"] for r in rows
-                         if (r["size"], r["variant"], r["operation"]) == (size, variant, operation))
-        summary.append({"size": size, "variant": variant, "operation": operation,
-                        "samples": len(samples), "median_ms": statistics.median(samples),
-                        "min_ms": min(samples), "max_ms": max(samples),
-                        "p95_ms": samples[math.ceil(0.95 * len(samples)) - 1]})
+        samples = sorted(
+            r["ms"]
+            for r in rows
+            if (r["size"], r["variant"], r["operation"]) == (size, variant, operation)
+        )
+        summary.append(
+            {
+                "size": size,
+                "variant": variant,
+                "operation": operation,
+                "samples": len(samples),
+                "median_ms": statistics.median(samples),
+                "min_ms": min(samples),
+                "max_ms": max(samples),
+                "p95_ms": samples[math.ceil(0.95 * len(samples)) - 1],
+            }
+        )
     return summary
 
 
-def run(sizes=(100, 1000, 100000), repeats=3, variants=VARIANTS, seed=42, progress=None):
+def run(
+    sizes=(100, 1000, 100000), repeats=3, variants=VARIANTS, seed=42, progress=None
+):
     if not sizes or any(type(n) is not int or not 10 <= n <= 100000 for n in sizes):
         raise ValueError("sizes must be between 10 and 100000")
     if type(repeats) is not int or not 1 <= repeats <= 20:
@@ -94,23 +120,45 @@ def run(sizes=(100, 1000, 100000), repeats=3, variants=VARIANTS, seed=42, progre
         raise ValueError("Unknown variant")
     variants = list(dict.fromkeys(variants))
     client = mongo_client() if any(v != "sqlite" for v in variants) else None
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:8]
+    run_id = (
+        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        + "-"
+        + uuid.uuid4().hex[:8]
+    )
     result = {
-        "run_id": run_id, "created_at": datetime.now(timezone.utc).isoformat(), "status": "running",
-        "config": {"sizes": list(sizes), "repeats": repeats, "variants": variants, "seed": seed,
-                   "batch_size_mongo": 1000, "read_warmups": 1,
-                   "filter": {"region": "Kanto", "minimum_level": 50}},
-        "environment": {"python": platform.python_version(), "platform": platform.platform(),
-                        "cpu_count": os.cpu_count(), "sqlite": sqlite3.sqlite_version,
-                        "sqlite_durability": "WAL / synchronous=FULL / foreign_keys=ON",
-                        "mongo_durability": "w=1 / j=true (standalone, no multi-document transaction)",
-                        "transport": "SQLite in-process; MongoDB via configured URI (default loopback)",
-                        "cache": "warm reads; OS/DB caches not flushed; validation also warms caches"},
-        "rows": [], "plans": [], "schema_checks": [], "execution_order": [],
+        "run_id": run_id,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "running",
+        "config": {
+            "sizes": list(sizes),
+            "repeats": repeats,
+            "variants": variants,
+            "seed": seed,
+            "batch_size_mongo": 1000,
+            "read_warmups": 1,
+            "filter": {"region": "Kanto", "minimum_level": 50},
+        },
+        "environment": {
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "cpu_count": os.cpu_count(),
+            "sqlite": sqlite3.sqlite_version,
+            "sqlite_durability": "WAL / synchronous=FULL / foreign_keys=ON",
+            "mongo_durability": "w=1 / j=true (standalone, no multi-document transaction)",
+            "transport": "SQLite in-process; MongoDB via configured URI (default loopback)",
+            "cache": "warm reads; OS/DB caches not flushed; validation also warms caches",
+        },
+        "rows": [],
+        "plans": [],
+        "schema_checks": [],
+        "execution_order": [],
     }
     if client:
         import pymongo
-        result["environment"].update(mongodb=client.server_info()["version"], pymongo=pymongo.version)
+
+        result["environment"].update(
+            mongodb=client.server_info()["version"], pymongo=pymongo.version
+        )
     done, total = 0, len(sizes) * repeats * len(variants) * len(OPERATIONS)
     try:
         with tempfile.TemporaryDirectory(prefix="pokelab-") as temp:
@@ -118,72 +166,147 @@ def run(sizes=(100, 1000, 100000), repeats=3, variants=VARIANTS, seed=42, progre
                 records = generate(size, seed)
                 selected = [r for r in records if matches(r)]
                 projected = [project(r) for r in selected]
-                sorted_projection = sorted(projected, key=lambda r: (-r["level"], r["id"]))
+                sorted_projection = sorted(
+                    projected, key=lambda r: (-r["level"], r["id"])
+                )
                 expectations = {
-                    "insert": size, "find_all": records, "find_filter": selected,
-                    "find_projection": projected, "find_sorted": sorted_projection,
-                    "aggregate": aggregate(records), "update_filter": len(selected),
-                    "update_all": size, "delete_filter": len(selected),
+                    "insert": size,
+                    "find_all": records,
+                    "find_filter": selected,
+                    "find_projection": projected,
+                    "find_sorted": sorted_projection,
+                    "aggregate": aggregate(records),
+                    "update_filter": len(selected),
+                    "update_all": size,
+                    "delete_filter": len(selected),
                 }
-                expected_hashes = {op: fingerprint(value, op == "find_sorted") for op, value in expectations.items()}
+                expected_hashes = {
+                    op: fingerprint(value, op == "find_sorted")
+                    for op, value in expectations.items()
+                }
                 for repetition in range(repeats):
                     order = variants.copy()
                     random.Random(seed + size + repetition).shuffle(order)
-                    result["execution_order"].append({"size": size, "repetition": repetition + 1, "variants": order})
+                    result["execution_order"].append(
+                        {"size": size, "repetition": repetition + 1, "variants": order}
+                    )
                     for variant in order:
                         database = "pokelab_bench_" + uuid.uuid4().hex
-                        store = SQLiteStore(Path(temp) / (database + ".sqlite")) if variant == "sqlite" else MongoStore(client, database, variant)
+                        store = (
+                            SQLiteStore(Path(temp) / (database + ".sqlite"))
+                            if variant == "sqlite"
+                            else MongoStore(client, database, variant)
+                        )
                         try:
                             store.reset()  # DDL, index creation, connections and seed generation are excluded.
                             operations = [
                                 ("insert", lambda: store.insert(records)),
                                 ("find_all", lambda: store.find()),
                                 ("find_filter", lambda: store.find(filtered=True)),
-                                ("find_projection", lambda: store.find(filtered=True, projection=True)),
-                                ("find_sorted", lambda: store.find(filtered=True, projection=True, sort=True)),
+                                (
+                                    "find_projection",
+                                    lambda: store.find(filtered=True, projection=True),
+                                ),
+                                (
+                                    "find_sorted",
+                                    lambda: store.find(
+                                        filtered=True, projection=True, sort=True
+                                    ),
+                                ),
                                 ("aggregate", store.aggregate),
                                 ("update_filter", lambda: store.update(True)),
                                 ("update_all", lambda: store.update(False)),
                                 ("delete_filter", store.delete),
                             ]
                             for operation, action in operations:
-                                if operation.startswith("find") or operation == "aggregate":
+                                if (
+                                    operation.startswith("find")
+                                    or operation == "aggregate"
+                                ):
                                     action()  # Fully consumed unmeasured warmup, no mutation.
                                 started = perf_counter_ns()
                                 value = action()
                                 elapsed = (perf_counter_ns() - started) / 1_000_000
                                 digest = fingerprint(value, operation == "find_sorted")
                                 if digest != expected_hashes[operation]:
-                                    raise AssertionError(f"Result mismatch: {variant}/{size}/{operation}")
+                                    raise AssertionError(
+                                        f"Result mismatch: {variant}/{size}/{operation}"
+                                    )
                                 if operation == "insert":
-                                    if fingerprint(store.find()) != expected_hashes["find_all"]:
+                                    if (
+                                        fingerprint(store.find())
+                                        != expected_hashes["find_all"]
+                                    ):
                                         raise AssertionError("Inserted state mismatch")
                                     if repetition == 0:
-                                        result["plans"].append({"variant": variant, "size": size, "plan": store.explain()})
-                                if operation in ("update_filter", "update_all", "delete_filter"):
+                                        result["plans"].append(
+                                            {
+                                                "variant": variant,
+                                                "size": size,
+                                                "plan": store.explain(),
+                                            }
+                                        )
+                                if operation in (
+                                    "update_filter",
+                                    "update_all",
+                                    "delete_filter",
+                                ):
                                     expected_state = deepcopy(records)
                                     for record in expected_state:
                                         record["favorite"] = matches(record)
-                                        record["reviewed"] = operation != "update_filter"
+                                        record["reviewed"] = (
+                                            operation != "update_filter"
+                                        )
                                     if operation == "delete_filter":
-                                        expected_state = [r for r in expected_state if not matches(r)]
-                                    if fingerprint(store.find()) != fingerprint(expected_state):
-                                        raise AssertionError(f"State mismatch after {operation}")
-                                result["rows"].append({"variant": variant, "size": size, "repetition": repetition + 1,
-                                                       "operation": operation, "ms": elapsed,
-                                                       "count": len(value) if isinstance(value, list) else value,
-                                                       "verified": True, "sha256": digest})
+                                        expected_state = [
+                                            r for r in expected_state if not matches(r)
+                                        ]
+                                    if fingerprint(store.find()) != fingerprint(
+                                        expected_state
+                                    ):
+                                        raise AssertionError(
+                                            f"State mismatch after {operation}"
+                                        )
+                                result["rows"].append(
+                                    {
+                                        "variant": variant,
+                                        "size": size,
+                                        "repetition": repetition + 1,
+                                        "operation": operation,
+                                        "ms": elapsed,
+                                        "count": len(value)
+                                        if isinstance(value, list)
+                                        else value,
+                                        "verified": True,
+                                        "sha256": digest,
+                                    }
+                                )
                                 done += 1
                                 if progress:
-                                    progress({"done": done, "total": total, "variant": variant,
-                                              "size": size, "operation": operation})
+                                    progress(
+                                        {
+                                            "done": done,
+                                            "total": total,
+                                            "variant": variant,
+                                            "size": size,
+                                            "operation": operation,
+                                        }
+                                    )
                                 del value
-                            if variant == "mongo_schema" and repetition == 0 and size == sizes[0]:
-                                result["schema_checks"] = schema_checks(store, records[0])
+                            if (
+                                variant == "mongo_schema"
+                                and repetition == 0
+                                and size == sizes[0]
+                            ):
+                                result["schema_checks"] = schema_checks(
+                                    store, records[0]
+                                )
                         finally:
                             store.close()
                             if variant != "sqlite":
-                                client.drop_database(database)  # Only this run's unique temporary namespace.
+                                client.drop_database(
+                                    database
+                                )  # Only this run's unique temporary namespace.
         result["summary"] = summarize(result["rows"])
         result["status"] = "completed"
         return result
@@ -208,12 +331,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sizes", nargs="+", type=int, default=[100, 1000, 100000])
     parser.add_argument("--repeats", type=int, default=3)
-    parser.add_argument("--variants", nargs="+", choices=VARIANTS, default=list(VARIANTS))
+    parser.add_argument(
+        "--variants", nargs="+", choices=VARIANTS, default=list(VARIANTS)
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--output", type=Path, default=ROOT / "results" / "latest.json")
     args = parser.parse_args()
+
     def report(event):
-        print(f"[{event['done']:3}/{event['total']}] {event['variant']:18} n={event['size']:6} {event['operation']}", flush=True)
+        print(
+            f"[{event['done']:3}/{event['total']}] {event['variant']:18} n={event['size']:6} {event['operation']}",
+            flush=True,
+        )
+
     result = run(args.sizes, args.repeats, args.variants, args.seed, report)
     save(result, args.output)
     print(f"Verified {len(result['rows'])} measurements. Saved: {args.output}")

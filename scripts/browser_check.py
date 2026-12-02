@@ -1,4 +1,5 @@
 """Optional Playwright acceptance check. Needs server, MongoDB and a Chromium executable."""
+
 import json
 from pathlib import Path
 import shutil
@@ -11,13 +12,20 @@ OUTPUT.mkdir(parents=True, exist_ok=True)
 
 def main():
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=shutil.which("chromium"), headless=True,
-                                    args=["--no-sandbox"])
-        page = browser.new_page(viewport={"width": 1440, "height": 1100}, device_scale_factor=1)
+        browser = p.chromium.launch(
+            executable_path=shutil.which("chromium"),
+            headless=True,
+            args=["--no-sandbox"],
+        )
+        page = browser.new_page(
+            viewport={"width": 1440, "height": 1100}, device_scale_factor=1
+        )
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto("http://127.0.0.1:8000")
-        page.wait_for_function("document.querySelector('#measurement-count').textContent !== '—'")
+        page.wait_for_function(
+            "document.querySelector('#measurement-count').textContent !== '—'"
+        )
         page.screenshot(path=str(OUTPUT / "dashboard.png"), full_page=True)
         assert page.locator(".bar-row").count() == 5
         page.locator("#chart-operation").select_option("find_sorted")
@@ -25,12 +33,18 @@ def main():
         assert page.locator("#result-table tr").count() == 9
         # Exercise the actual background benchmark from its UI controls.
         # Preserve whichever measured report the user had before this check.
-        latest = {suffix: (ROOT / f"results/latest.{suffix}").read_bytes() for suffix in ("json", "csv")}
+        latest = {
+            suffix: (ROOT / f"results/latest.{suffix}").read_bytes()
+            for suffix in ("json", "csv")
+        }
         try:
             page.locator("#scale").select_option("100")
             page.locator("#repeats").select_option("1")
             page.get_by_role("button", name="Benchmark starten").click()
-            page.wait_for_function("document.querySelector('#job-state').textContent.includes('Abgeschlossen')", timeout=60000)
+            page.wait_for_function(
+                "document.querySelector('#job-state').textContent.includes('Abgeschlossen')",
+                timeout=60000,
+            )
             assert page.locator("#measurement-count").inner_text() == "45"
             assert not page.locator("#run-button").is_disabled()
         finally:
@@ -43,16 +57,20 @@ def main():
         page.locator("#level").fill("100")
         page.get_by_role("button", name="Speichern", exact=True).click()
         page.wait_for_selector("#capture-dialog", state="hidden")
-        card = page.locator(".capture-card").filter(has=page.get_by_role("heading", name="Browser-Check", exact=True))
+        card = page.locator(".capture-card").filter(
+            has=page.get_by_role("heading", name="Browser-Check", exact=True)
+        )
         card.wait_for()
         card.get_by_role("button", name="JSON", exact=True).click()
-        assert 'Browser-Check' in page.locator("#json-content").inner_text()
+        assert "Browser-Check" in page.locator("#json-content").inner_text()
         page.locator("#close-json").click()
         card.get_by_role("button", name="Bearbeiten", exact=True).click()
         page.locator("#nickname").fill("Browser-Edited")
         page.get_by_role("button", name="Speichern", exact=True).click()
         page.wait_for_selector("#capture-dialog", state="hidden")
-        card = page.locator(".capture-card").filter(has=page.get_by_role("heading", name="Browser-Edited", exact=True))
+        card = page.locator(".capture-card").filter(
+            has=page.get_by_role("heading", name="Browser-Edited", exact=True)
+        )
         card.wait_for()
         page.once("dialog", lambda dialog: dialog.accept())
         card.get_by_role("button", name="Browser-Edited löschen", exact=True).click()
@@ -62,7 +80,9 @@ def main():
         page.screenshot(path=str(OUTPUT / "collection.png"), full_page=True)
         page.set_viewport_size({"width": 390, "height": 844})
         page.screenshot(path=str(OUTPUT / "mobile.png"), full_page=True)
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Mobile horizontal overflow"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+            "Mobile horizontal overflow"
+        )
         page.set_viewport_size({"width": 1440, "height": 900})
         page.goto("http://127.0.0.1:8000/slides")
         assert page.locator(".slide").count() == 27
@@ -87,9 +107,21 @@ def main():
         assert not overflow, f"Slides overflow horizontally: {overflow}"
         page.evaluate("show(0)")
         page.screenshot(path=str(OUTPUT / "slides-cover.png"))
-        page.pdf(path=str(OUTPUT / "presentation.pdf"), prefer_css_page_size=True, print_background=True)
+        page.pdf(
+            path=str(OUTPUT / "presentation.pdf"),
+            prefer_css_page_size=True,
+            print_background=True,
+        )
         import re
-        assert len(re.findall(rb"/Type /Page\b", (OUTPUT / "presentation.pdf").read_bytes())) == 27
+
+        assert (
+            len(
+                re.findall(
+                    rb"/Type /Page\b", (OUTPUT / "presentation.pdf").read_bytes()
+                )
+            )
+            == 27
+        )
         page.emulate_media(media="print")
         clipped = page.evaluate("""() => [...document.querySelectorAll('.slide')].flatMap((slide, i) => {
           const box = slide.getBoundingClientRect();
@@ -105,8 +137,28 @@ def main():
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not errors, errors
-        (OUTPUT / "checks.json").write_text(json.dumps({"status": "passed", "slides": 27, "javascript_errors": errors,
-                                                        "checks": ["dashboard charts", "benchmark job via UI", "Mongo UI CRUD", "referenced collection", "mobile layout", "slide navigation", "notes", "overview", "offline deck", "27-page print PDF without clipping"]}, indent=2))
+        (OUTPUT / "checks.json").write_text(
+            json.dumps(
+                {
+                    "status": "passed",
+                    "slides": 27,
+                    "javascript_errors": errors,
+                    "checks": [
+                        "dashboard charts",
+                        "benchmark job via UI",
+                        "Mongo UI CRUD",
+                        "referenced collection",
+                        "mobile layout",
+                        "slide navigation",
+                        "notes",
+                        "overview",
+                        "offline deck",
+                        "27-page print PDF without clipping",
+                    ],
+                },
+                indent=2,
+            )
+        )
         browser.close()
         print("Browser acceptance checks passed. Artifacts:", OUTPUT)
 

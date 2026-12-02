@@ -35,9 +35,10 @@ bench-full:
     python scripts/embed_results.py results/reference.json
 
 # Drive the dashboard, lab and slides in Chromium; needs `just db` and `just serve`
+# Chromium's socket path exceeds the Unix limit under nix-shell's long TMPDIR.
 browser-check:
-    python scripts/browser_check.py
-    python scripts/browser_workbench.py
+    TMPDIR=/tmp python scripts/browser_check.py
+    TMPDIR=/tmp python scripts/browser_workbench.py
 
 # Format Python and the web frontend
 fmt:
