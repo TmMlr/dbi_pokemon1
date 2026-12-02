@@ -35,7 +35,7 @@ Unter Windows PowerShell die Umgebung mit `.venv\Scripts\Activate.ps1` aktiviere
 ## Benchmark ausführen
 
 ```bash
-# Kompletter Abgabelauf: 1.350 geprüfte Messungen; ersetzt results/reference.* und die Foliendaten
+# Kompletter Abgabelauf: 1.800 geprüfte Messungen (100 / 1.000 / 10.000 / 100.000); ersetzt results/reference.* und die Foliendaten
 just bench-full
 
 # Schneller Funktionstest aller Varianten
@@ -63,7 +63,7 @@ Ein Testfall entspricht einem Fang, nicht einer physischen Zeile. Bei 100.000 F�
 | --- | --- |
 | Mindestens 3 Tabellen, m:n, skalierbarer Seed | `pokelab/schema.sql`, `pokelab/domain.py` |
 | Frontendoptimiertes Embedded-Modell | `docs/embedded.example.json`, `pokelab/stores.py` |
-| Insert bei 100 / 1.000 / 100.000 | Referenzbericht mit zehn Wiederholungen |
+| Insert bei 100 / 1.000 / 10.000 / 100.000 | Referenzbericht mit zehn Wiederholungen |
 | 4 Finds | Vollständig, Filter, Filter+Projektion, Filter+Projektion+Sortierung |
 | 2 Updates | `favorite=true` mit Filter; `reviewed=true` ohne Filter |
 | Delete mit Filter | Kanto und Level ≥ 50; SQL-Cascade eingeschlossen |
@@ -95,15 +95,15 @@ Caches werden nicht geleert; auch Zustandstests wärmen sie. Zehn Wiederholungen
 
 ## Ergebnisse und Präsentation aktualisieren
 
-- `results/reference.json` / `.csv`: unveränderte vollständige Referenzmessreihe.
-- `results/latest.json` / `.csv`: zuletzt ausgeführter Lauf; wird vom Dashboard gelesen.
-- Dashboard-Läufe werden zusätzlich als `results/local-<run_id>.json` / `.csv` archiviert.
+- `results/reference.json` / `.csv`: vollständige Referenzmessreihe. Die Größe 10.000 wurde mit denselben Einstellungen nachgemessen und eingefügt; `config.merged_runs` nennt beide Läufe.
+- `results/latest.json` / `.csv`: letzter CLI-Lauf ohne `--output`.
+- Dashboard-Läufe landen als `results/local-<run_id>.json` / `.csv` und erscheinen unter Ergebnisse als eigener Lauf neben der Referenz.
 - `web/slides.html`: eigenständiger Snapshot der Referenzergebnisse; kein Zugriff auf eine laufende API nötig.
 
 Um einen eigenen abgeschlossenen Lauf bewusst in die Folien zu übernehmen:
 
 ```bash
-python scripts/embed_results.py results/latest.json
+python scripts/embed_results.py results/local-<run_id>.json
 ```
 
 Der Import akzeptiert nur erfolgreiche, vollständig geprüfte Reports. Die unveränderten Referenzdateien bleiben erhalten. Die Folien sind für die vollständige fünf Varianten × drei Größen-Matrix gestaltet; bei Teilmessungen erscheinen fehlende Werte als solche.
@@ -145,7 +145,7 @@ scripts/          # Mongo-Start, Ergebnis-Embedding, optionaler Browsercheck
 results/          # Echte Rohdaten und Referenzbericht
 ```
 
-API: `GET /api/health`, `GET /api/catalog`, `GET /api/results`, `GET/POST /api/benchmark`, `GET/POST /api/captures?variant=…`, `GET/PUT/DELETE /api/captures/:id?variant=…`, `POST /api/captures/seed?variant=…`. Mutationen erwarten `Content-Type: application/json`. Die API ist für eine lokale Vorführung, nicht für öffentliches Hosting konzipiert.
+API: `GET /api/health`, `GET /api/catalog`, `GET /api/runs`, `GET /api/results?run=…`, `GET/POST /api/benchmark`, `GET/POST /api/captures?variant=…`, `GET/PUT/DELETE /api/captures/:id?variant=…`, `POST /api/captures/seed?variant=…`. Mutationen erwarten `Content-Type: application/json`. Die API ist für eine lokale Vorführung, nicht für öffentliches Hosting konzipiert.
 
 ## Quellen
 

@@ -27,56 +27,53 @@ def main():
             "document.querySelector('#measurement-count').textContent !== '—'"
         )
         page.screenshot(path=str(OUTPUT / "dashboard.png"), full_page=True)
-        assert page.locator(".bar-row").count() == 5
-        page.locator("#chart-operation").select_option("find_sorted")
+        assert page.locator("#growth-table tr").count() == 5
+        page.locator('#result-table tr[data-operation="find_sorted"]').click()
+        assert (
+            page.locator("#growth-title").inner_text()
+            == "Find · Filter + Projektion + Sort"
+        )
         page.locator("#chart-size").select_option("100")
         assert page.locator("#result-table tr").count() == 9
-        # Exercise the actual background benchmark from its UI controls.
-        # Preserve whichever measured report the user had before this check.
-        latest = {
-            suffix: (ROOT / f"results/latest.{suffix}").read_bytes()
-            for suffix in ("json", "csv")
-        }
-        try:
-            page.locator("#scale").select_option("100")
-            page.locator("#repeats").select_option("1")
-            page.get_by_role("button", name="Benchmark starten").click()
-            page.wait_for_function(
-                "document.querySelector('#job-state').textContent.includes('Abgeschlossen')",
-                timeout=60000,
-            )
-            assert page.locator("#measurement-count").inner_text() == "45"
-            assert not page.locator("#run-button").is_disabled()
-        finally:
-            for suffix, content in latest.items():
-                (ROOT / f"results/latest.{suffix}").write_bytes(content)
+        # Exercise the actual background benchmark; its run is stored separately
+        # as results/local-<run_id>.json and selected once it completes.
+        page.locator("#scale").select_option("100")
+        page.locator("#repeats").select_option("1")
+        page.get_by_role("button", name="Benchmark starten").click()
+        page.wait_for_function(
+            "document.querySelector('#job-state').textContent.includes('Abgeschlossen')",
+            timeout=60000,
+        )
+        assert page.locator("#measurement-count").inner_text() == "45"
+        assert page.locator("#run-select").input_value().startswith("local-")
+        assert page.locator("#run-select option").first.get_attribute("value") in (
+            "reference",
+            "latest",
+        )
+        assert not page.locator("#run-button").is_disabled()
         page.get_by_role("button", name="Sammlung", exact=True).click()
-        page.wait_for_selector(".capture-card")
+        page.wait_for_selector("[data-select]")
         page.get_by_role("button", name="Pokémon hinzufügen", exact=True).click()
         page.locator("#nickname").fill("Browser-Check")
         page.locator("#level").fill("100")
         page.get_by_role("button", name="Speichern", exact=True).click()
         page.wait_for_selector("#capture-dialog", state="hidden")
-        card = page.locator(".capture-card").filter(
-            has=page.get_by_role("heading", name="Browser-Check", exact=True)
-        )
-        card.wait_for()
-        card.get_by_role("button", name="JSON", exact=True).click()
-        assert "Browser-Check" in page.locator("#json-content").inner_text()
-        page.locator("#close-json").click()
-        card.get_by_role("button", name="Bearbeiten", exact=True).click()
+        detail = page.locator("#capture-detail")
+        page.locator("[data-select]", has_text="Browser-Check").click()
+        detail.get_by_role("heading", name="Browser-Check", exact=True).wait_for()
+        assert '"nickname": "Browser-Check"' in detail.locator("pre").inner_text()
+        detail.get_by_role("button", name="Bearbeiten", exact=True).click()
         page.locator("#nickname").fill("Browser-Edited")
         page.get_by_role("button", name="Speichern", exact=True).click()
         page.wait_for_selector("#capture-dialog", state="hidden")
-        card = page.locator(".capture-card").filter(
-            has=page.get_by_role("heading", name="Browser-Edited", exact=True)
-        )
-        card.wait_for()
+        detail.get_by_role("heading", name="Browser-Edited", exact=True).wait_for()
         page.once("dialog", lambda dialog: dialog.accept())
-        card.get_by_role("button", name="Browser-Edited löschen", exact=True).click()
-        card.wait_for(state="detached")
+        detail.get_by_role("button", name="Browser-Edited löschen", exact=True).click()
+        page.locator("[data-select]", has_text="Browser-Edited").wait_for(
+            state="detached"
+        )
         page.locator("#collection-variant").select_option("mongo_referenced")
-        page.wait_for_function("document.querySelectorAll('.capture-card').length > 0")
+        page.wait_for_function("document.querySelectorAll('[data-select]').length > 0")
         page.screenshot(path=str(OUTPUT / "collection.png"), full_page=True)
         page.set_viewport_size({"width": 390, "height": 844})
         page.screenshot(path=str(OUTPUT / "mobile.png"), full_page=True)

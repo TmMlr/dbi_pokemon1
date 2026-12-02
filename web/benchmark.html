@@ -29,11 +29,7 @@
       <div class="page-head">
         <div>
           <h1>Labor</h1>
-          <p class="meta">
-            Testdaten einfügen, Indexe schalten, eigene SQL- und Mongo-Abfragen
-            ausführen und PostgreSQL, Embedded und Referenced mit k6 unter Last
-            vergleichen.
-          </p>
+          <p class="meta">Testdaten, Index und k6-Messung.</p>
         </div>
       </div>
       <div id="lab-error" class="error-box" role="alert" hidden></div>
@@ -42,10 +38,6 @@
           <h2>Datenbestand</h2>
           <span class="pill" id="k6-status">VERBINDUNG …</span>
         </div>
-        <p class="muted">
-          Getrennt von Sammlung und Pflichtlauf. „Alle drei“ heißt PostgreSQL,
-          Embedded und Referenced.
-        </p>
         <div class="table-scroll">
           <table>
             <thead>
@@ -83,10 +75,6 @@
                   required
               /></label>
             </div>
-            <p class="muted">
-              Ein gemeinsamer Seed-Batch wird angehängt. Vorhandene Daten
-              bleiben erhalten.
-            </p>
             <button class="button primary wide" data-action>
               Testdaten einfügen
             </button>
@@ -95,10 +83,7 @@
         <section class="panel">
           <h2>Index</h2>
           <label>Ziel<select id="index-target" data-target></select></label>
-          <p class="muted">
-            Zusätzlicher Index auf Region, Level und ID. Primärschlüssel bleiben
-            immer bestehen.
-          </p>
+          <p class="muted">Index auf Region, Level und ID.</p>
           <div class="actions">
             <button class="button" id="index-on" data-action>
               Index aktivieren</button
@@ -107,10 +92,6 @@
             </button>
           </div>
           <hr />
-          <p class="muted">
-            Setzt nur den ausgewählten Benchmark-Datenbestand zurück und erhält
-            seine Indexe.
-          </p>
           <button class="button danger" id="reset-lab" data-action>
             Testdaten zurücksetzen
           </button>
@@ -173,11 +154,7 @@
               k6-Suite starten
             </button>
           </form>
-          <p class="fine">
-            Iterationen werden auf VUs verteilt. Schreibtests werden in
-            PostgreSQL zurückgerollt und laufen in MongoDB auf verworfenen
-            Kopien. Die Suite stellt vorherige Indexe wieder her.
-          </p>
+          <p class="fine">Schreibtests verändern keine Daten.</p>
         </section>
       </div>
       <section class="panel job-panel" id="lab-job" hidden>
@@ -188,114 +165,6 @@
         <p id="lab-job-progress" role="status" class="muted"></p>
         <div id="lab-job-result"></div>
       </section>
-      <section class="panel editor-panel">
-        <div class="panel-head">
-          <div>
-            <h2>Abfragen</h2>
-          </div>
-          <button class="button primary" id="run-custom-all" data-action>
-            Alle drei ausführen
-          </button>
-        </div>
-        <div class="editor-options">
-          <label>Vorlage<select id="custom-preset"></select></label
-          ><button class="button" id="load-preset">Vorlage laden</button
-          ><label class="check"
-            ><input type="checkbox" id="custom-commit" /> Änderungen
-            behalten</label
-          >
-        </div>
-        <p class="muted">
-          Strg / Cmd + Enter startet den fokussierten Editor. Entwürfe bleiben
-          im Browser. Ergebnisse zeigen bis zu 25 Zeilen; der ganze Cursor wird
-          gelesen.
-        </p>
-        <div class="code-grid">
-          <div>
-            <div class="panel-head">
-              <label for="custom-sql">PostgreSQL · SQL</label
-              ><button class="button" data-custom="postgres" data-action>
-                SQL ausführen
-              </button>
-            </div>
-            <textarea
-              id="custom-sql"
-              rows="10"
-              spellcheck="false"
-              maxlength="20000"
-              aria-label="SQL-Abfrage"
-            ></textarea>
-            <p class="fine">
-              Genau ein SELECT, INSERT, UPDATE, DELETE oder MERGE, auch mit
-              WITH. Nur die vier Projekttabellen.
-            </p>
-          </div>
-          <div>
-            <div class="panel-head">
-              <label for="custom-mongo">MongoDB · Embedded</label
-              ><button class="button" data-custom="mongo_embedded" data-action>
-                Embedded ausführen
-              </button>
-            </div>
-            <textarea
-              id="custom-mongo"
-              rows="10"
-              spellcheck="false"
-              maxlength="20000"
-              aria-label="MongoDB Embedded-Abfrage"
-            ></textarea>
-            <p class="fine">
-              Zum Beispiel <code>db.captures.find({}).sort({level: -1})</code>.
-              Wird geparst, nicht als JavaScript ausgeführt.
-            </p>
-          </div>
-          <div>
-            <div class="panel-head">
-              <label for="custom-mongoRef">MongoDB · Referenced</label
-              ><button
-                class="button"
-                data-custom="mongo_referenced"
-                data-action
-              >
-                Referenced ausführen
-              </button>
-            </div>
-            <textarea
-              id="custom-mongoRef"
-              rows="10"
-              spellcheck="false"
-              maxlength="20000"
-              aria-label="MongoDB Referenced-Abfrage"
-            ></textarea>
-            <p class="fine">
-              Fänge verweisen per ID auf Spezies und Attacken; mit $lookup
-              einbinden.
-            </p>
-          </div>
-        </div>
-        <p class="result-note">
-          Ohne „Änderungen behalten“ werden Änderungen verworfen: PostgreSQL
-          rollt zurück, MongoDB arbeitet auf einer Kopie. Behaltene Änderungen
-          können die Varianten auseinanderbringen; setze danach die Testdaten
-          zurück.
-        </p>
-      </section>
-      <section class="presets">
-        <div class="panel-head">
-          <div>
-            <h2>Vorlagen</h2>
-          </div>
-          <label class="check"
-            ><input type="checkbox" id="preset-commit" /> Änderungen
-            behalten</label
-          >
-        </div>
-        <p class="muted">
-          Volle Reads liefern je Modell anders aufgebaute Daten. Projektionen,
-          Join und Aggregation liefern dieselben Werte.
-        </p>
-        <div id="query-presets"></div>
-      </section>
       <section class="panel history-panel">
         <div class="panel-head">
           <h2>Verlauf</h2>
@@ -303,9 +172,6 @@
             JSON herunterladen
           </button>
         </div>
-        <p class="muted">
-          Die letzten 50 Läufe mit Rohmessungen, auch nach einem Serverneustart.
-        </p>
         <div class="table-scroll">
           <table>
             <thead>
@@ -322,9 +188,6 @@
           </table>
         </div>
       </section>
-      <footer>
-        <span>PokéLab · Benchmark-Labor</span>
-      </footer>
     </main>
   </body>
 </html>

@@ -25,7 +25,6 @@ def main():
             "document.querySelector('#k6-status').textContent === 'K6 BEREIT'"
         )
         assert page.locator("#lab-state tr").count() == 5
-        assert page.locator(".query-card").count() == 10
         page.screenshot(path=str(output / "workbench.png"), full_page=True)
 
         previous_id = None
@@ -52,23 +51,6 @@ def main():
         page.locator("#fixture-form [name=count]").select_option("100")
         page.locator("#fixture-form button").click()
         finish()
-        page.locator("#custom-preset").select_option("find_related")
-        page.get_by_role("button", name="Vorlage laden", exact=True).click()
-        assert "$lookup" in page.locator("#custom-mongoRef").input_value()
-        page.get_by_role("button", name="Alle drei ausführen", exact=True).click()
-        finish()
-        assert page.locator(".job-operation").count() == 3
-        page.locator("#custom-sql").fill("SELECT COUNT(*) AS count FROM captures")
-        page.locator("#custom-sql").press("Control+Enter")
-        finish()
-        page.reload()
-        page.wait_for_function(
-            "document.querySelector('#k6-status').textContent === 'K6 BEREIT'"
-        )
-        assert (
-            page.locator("#custom-sql").input_value()
-            == "SELECT COUNT(*) AS count FROM captures"
-        )
         page.locator("#suite-form [name=insertCount]").select_option("100")
         page.locator("#suite-form [name=iterations]").fill("2")
         page.locator("#suite-form [name=vus]").fill("1")
@@ -92,14 +74,38 @@ def main():
             "Workbench overflows on mobile"
         )
         page.screenshot(path=str(output / "workbench-mobile.png"))
-        page.goto("http://127.0.0.1:8000/")
+        # The query runner lives on the data model view and uses the same fixtures.
+        page.goto("http://127.0.0.1:8000/#models")
+        page.set_viewport_size({"width": 1440, "height": 1000})
+        assert page.locator("[data-preset]").count() == 10
+        page.locator('[data-preset="find_related"]').click()
+        assert "$lookup" in page.locator("#custom-mongoRef").input_value()
+        page.get_by_role("button", name="Alle drei ausführen", exact=True).click()
+        page.wait_for_function(
+            "[...document.querySelectorAll('.runner-result')].every(r => r.textContent.includes(' ms'))",
+            timeout=60000,
+        )
+        assert not page.locator(".runner-error").count()
+        page.locator("#custom-sql").fill("SELECT COUNT(*) AS count FROM captures")
+        page.locator("#custom-sql").press("Control+Enter")
+        page.wait_for_function(
+            "document.querySelector('#result-postgres th')?.textContent === 'count'"
+        )
+        page.reload()
+        page.wait_for_selector("[data-preset]")
+        assert (
+            page.locator("#custom-sql").input_value()
+            == "SELECT COUNT(*) AS count FROM captures"
+        )
+        page.screenshot(path=str(output / "runner.png"), full_page=True)
+        page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
-            "Dashboard navigation overflows on mobile"
+            "Data model view overflows on mobile"
         )
         assert not errors, errors
         browser.close()
         print(
-            "Workbench browser checks passed: fixtures, three editors, shortcut, drafts, real k6, charts, export, mobile."
+            "Workbench browser checks passed: fixtures, real k6, charts, export, query runner, shortcut, drafts, mobile."
         )
 
 

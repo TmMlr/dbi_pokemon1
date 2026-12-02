@@ -37,27 +37,21 @@
             <p class="meta">
               <strong id="measurement-count">—</strong> Messungen ·
               <span id="verified-label">kein Lauf</span> ·
-              <span id="result-date">–</span> · <code id="run-id">–</code>
+              <span id="result-date">–</span>
             </p>
           </div>
           <div class="head-actions">
-            <label class="inline"
-              >Größe<select id="chart-size">
-                <option value="100000">100.000</option>
-                <option value="1000">1.000</option>
-                <option value="100">100</option>
-              </select></label
-            ><a class="button" href="/results/latest.json" download>JSON</a
-            ><a class="button" href="/results/latest.csv" download>CSV</a>
+            <label class="inline">Lauf<select id="run-select"></select></label
+            ><label class="inline"
+              >Größe<select id="chart-size"></select
+            ></label>
           </div>
         </div>
         <div class="results-grid">
           <section class="panel">
             <div class="panel-head">
               <h2>Median in ms</h2>
-              <span class="fine"
-                >Grün: schnellste Variante · ×n: Faktor dazu</span
-              >
+              <span class="fine">Grün: schnellste · ×n: Faktor dazu</span>
               <div class="segmented" role="group" aria-label="Darstellung">
                 <button type="button" class="active" data-mode="numbers">
                   Zahlen</button
@@ -80,77 +74,67 @@
               </table>
             </div>
           </section>
-          <section class="panel">
-            <label
-              >Operation<select id="chart-operation">
-                <option value="insert">Insert · alle Datensätze</option>
-                <option value="find_all">Find · ohne Filter</option>
-                <option value="find_filter">Find · mit Filter</option>
-                <option value="find_projection">
-                  Find · Filter & Projektion
-                </option>
-                <option value="find_sorted">
-                  Find · Filter, Projektion & Sortierung
-                </option>
-                <option value="aggregate">Aggregation · nach Typ</option>
-                <option value="update_filter">Update · mit Filter</option>
-                <option value="update_all">Update · ohne Filter</option>
-                <option value="delete_filter">Delete · mit Filter</option>
-              </select></label
-            >
-            <div
-              id="chart"
-              class="chart"
-              role="img"
-              aria-label="Vergleich der gemessenen Laufzeiten"
-            >
-              <p class="empty">Noch keine Messung.</p>
+          <section class="panel query-panel">
+            <div class="panel-head">
+              <h2>Abfrage: <span id="query-title">–</span></h2>
             </div>
-            <p class="fine">
-              Gemessen bis zum vollständig gelesenen Ergebnis im Python-Client,
-              beide Datenbanken über Loopback. Eine Tabellenzeile anklicken
-              wählt die Operation.
-            </p>
+            <div class="query-columns">
+              <div>
+                <h3><i class="swatch sql"></i>PostgreSQL</h3>
+                <pre id="query-postgres">…</pre>
+              </div>
+              <div>
+                <h3>
+                  <i class="swatch embedded"></i>Embedded, + Index, + Schema
+                </h3>
+                <pre id="query-embedded">…</pre>
+              </div>
+              <div>
+                <h3><i class="swatch referenced"></i>Referenced</h3>
+                <pre id="query-referenced">…</pre>
+              </div>
+            </div>
           </section>
         </div>
         <section class="panel">
           <div class="panel-head">
-            <h2>Abfrage: <span id="query-title">–</span></h2>
+            <h2>Wachstum: <span id="growth-title">–</span></h2>
             <span class="fine"
-              >So führt der Benchmark die gewählte Operation aus</span
+              >Linie: Median · Balken: Min bis Max · Kreise: andere Läufe</span
             >
           </div>
-          <div class="query-columns">
+          <div class="growth">
+            <div id="growth-chart" class="svg-chart"></div>
             <div>
-              <h3><i class="swatch sql"></i>PostgreSQL</h3>
-              <pre id="query-postgres">…</pre>
-            </div>
-            <div>
-              <h3>
-                <i class="swatch embedded"></i>Embedded, + Index, + Schema
-              </h3>
-              <pre id="query-embedded">…</pre>
-            </div>
-            <div>
-              <h3><i class="swatch referenced"></i>Referenced</h3>
-              <pre id="query-referenced">…</pre>
+              <div class="table-scroll">
+                <table class="fit-table">
+                  <thead>
+                    <tr>
+                      <th>Variante</th>
+                      <th id="growth-sizes">Median</th>
+                      <th>Exponent k</th>
+                    </tr>
+                  </thead>
+                  <tbody id="growth-table"></tbody>
+                </table>
+              </div>
+              <p class="fine">
+                k aus t ∝ nᵏ (zwei größte Größen): 1 linear, 2 quadratisch.
+              </p>
             </div>
           </div>
         </section>
         <section class="panel run-panel">
           <div class="panel-head">
             <h2>Neuer Lauf</h2>
-            <span class="fine"
-              >Seed 42 für alle Varianten, nacheinander, jedes Ergebnis gegen
-              eine Python-Referenz geprüft</span
-            >
           </div>
           <form id="benchmark-form" class="run-form">
             <label
               >Größe<select id="scale">
-                <option value="all">100 / 1.000 / 100.000</option>
+                <option value="all">100 / 1.000 / 10.000 / 100.000</option>
                 <option value="100">100</option>
                 <option value="1000">1.000</option>
+                <option value="10000">10.000</option>
                 <option value="100000">100.000</option>
               </select></label
             ><label
@@ -206,20 +190,14 @@
           </form>
           <div id="job-state" role="status" class="job-state">Bereit.</div>
           <progress id="job-progress" value="0" max="100" hidden></progress>
-          <p class="fine">
-            100.000 Datensätze dauern einige Minuten. Die Testdaten werden
-            danach gelöscht; bearbeite die Sammlung währenddessen nicht.
-          </p>
+          <p class="fine">100.000 Datensätze dauern einige Minuten.</p>
         </section>
       </section>
       <section id="models" class="view" hidden>
         <div class="page-head">
           <div>
             <h1>Datenmodelle</h1>
-            <p class="meta">
-              Fang Nr. 1 aus dem Seed 42, Tabelle für Tabelle so, wie ihn jede
-              Variante speichert.
-            </p>
+            <p class="meta">Derselbe Fang in jeder Variante.</p>
           </div>
         </div>
         <section class="panel map">
@@ -234,10 +212,6 @@
         <section class="panel">
           <div class="panel-head">
             <h2>Regeln je Feld</h2>
-            <span class="fine"
-              >PostgreSQL prüft immer; MongoDB nur in der Variante +
-              Schema</span
-            >
           </div>
           <div class="table-scroll">
             <table class="rules">
@@ -255,10 +229,6 @@
         <section class="panel">
           <div class="panel-head">
             <h2>Zusatzindex</h2>
-            <span class="fine"
-              >MongoDB + Index hat ihn immer, PostgreSQL im Labor
-              schaltbar</span
-            >
           </div>
           <div class="query-columns two">
             <div>
@@ -269,6 +239,77 @@
               <h3><i class="swatch indexed"></i>MongoDB + Index</h3>
               <pre id="index-mongo">…</pre>
             </div>
+          </div>
+        </section>
+        <section class="panel runner">
+          <div class="panel-head">
+            <h2>Abfragen ausprobieren</h2>
+            <span class="runner-data"
+              ><span class="fine" id="runner-data">Labor-Testdaten</span
+              ><button type="button" id="runner-seed">
+                Testdaten laden
+              </button></span
+            >
+          </div>
+          <div class="runner-presets" id="runner-presets"></div>
+          <div class="runner-columns">
+            <div>
+              <div class="runner-head">
+                <h3><i class="swatch sql"></i>PostgreSQL · SQL</h3>
+                <button class="button" data-run="postgres">Ausführen</button>
+              </div>
+              <textarea
+                id="custom-sql"
+                rows="9"
+                spellcheck="false"
+                maxlength="20000"
+                aria-label="SQL-Abfrage"
+              ></textarea>
+              <div class="runner-result" id="result-postgres"></div>
+            </div>
+            <div>
+              <div class="runner-head">
+                <h3><i class="swatch embedded"></i>MongoDB Embedded</h3>
+                <button class="button" data-run="mongo_embedded">
+                  Ausführen
+                </button>
+              </div>
+              <textarea
+                id="custom-mongo"
+                rows="9"
+                spellcheck="false"
+                maxlength="20000"
+                aria-label="MongoDB Embedded-Abfrage"
+              ></textarea>
+              <div class="runner-result" id="result-mongo_embedded"></div>
+            </div>
+            <div>
+              <div class="runner-head">
+                <h3><i class="swatch referenced"></i>MongoDB Referenced</h3>
+                <button class="button" data-run="mongo_referenced">
+                  Ausführen
+                </button>
+              </div>
+              <textarea
+                id="custom-mongoRef"
+                rows="9"
+                spellcheck="false"
+                maxlength="20000"
+                aria-label="MongoDB Referenced-Abfrage"
+              ></textarea>
+              <div class="runner-result" id="result-mongo_referenced"></div>
+            </div>
+          </div>
+          <div class="runner-actions">
+            <button class="button primary" data-run="all">
+              Alle drei ausführen</button
+            ><label class="check"
+              ><input type="checkbox" id="custom-commit" /> Änderungen
+              behalten</label
+            ><span class="fine"
+              >Strg / Cmd + Enter führt den Editor aus. Ohne „Änderungen
+              behalten“ bleiben die Daten unverändert.</span
+            >
           </div>
         </section>
         <details class="panel source">
@@ -312,17 +353,33 @@
               <option value="mongo_referenced">MongoDB Referenced</option>
               <option value="postgres">PostgreSQL</option>
             </select></label
-          ><label class="check"
-            ><input type="checkbox" id="collection-filter" /> Kanto, Level ≥
-            50</label
           ><span class="spacer"></span
           ><button class="button" id="refresh">Neu laden</button
           ><button class="button" id="seed">24 Testdaten ergänzen</button>
         </div>
-        <div id="capture-grid" class="capture-grid"></div>
-        <p class="fine">
-          Eigener Datenbestand je Variante, getrennt von den Benchmarkdaten.
-        </p>
+        <div class="collection-layout">
+          <section class="panel">
+            <div class="table-scroll">
+              <table class="capture-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Spitzname</th>
+                    <th>Spezies</th>
+                    <th>Region</th>
+                    <th>Level</th>
+                    <th>Attacken</th>
+                  </tr>
+                </thead>
+                <tbody id="capture-rows"></tbody>
+              </table>
+            </div>
+            <p class="fine">Zeigt höchstens 100 Fänge.</p>
+          </section>
+          <aside class="panel capture-detail" id="capture-detail">
+            <p class="empty">Keinen Fang ausgewählt.</p>
+          </aside>
+        </div>
       </section>
     </main>
     <dialog id="capture-dialog">
@@ -358,31 +415,15 @@
               required
           /></label>
         </div>
-        <label>Region<select id="region"></select></label
-        ><label
-          >Attacken <small>1–4 auswählen; Strg / Cmd für Mehrfachauswahl</small
-          ><select id="moves" multiple size="5"></select></label
-        ><label class="check"><input id="shiny" type="checkbox" /> Shiny</label>
+        <label>Region<select id="region"></select></label>
+        <fieldset class="move-picker">
+          <legend>Attacken <small id="move-count">0 / 4</small></legend>
+          <div id="moves"></div>
+        </fieldset>
+        <label class="check"><input id="shiny" type="checkbox" /> Shiny</label>
         <p id="form-error" role="alert"></p>
         <button class="button primary wide" type="submit">Speichern</button>
       </form>
-    </dialog>
-    <dialog id="json-dialog">
-      <div class="panel-head">
-        <h2>Frontend-Dokument</h2>
-        <button
-          class="icon-button"
-          id="close-json"
-          aria-label="Dialog schließen"
-        >
-          ×
-        </button>
-      </div>
-      <pre id="json-content"></pre>
-      <p class="fine">
-        So liefert die API den Fang. Bei Referenced setzt $lookup Spezies und
-        Attacken ein.
-      </p>
     </dialog>
     <div id="toast" class="toast" role="status" hidden></div>
   </body>

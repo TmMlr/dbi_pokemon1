@@ -41,7 +41,6 @@ let catalog = [],
   jobs = [],
   selectedJob = null,
   timer = null,
-  isBusy = false,
   k6Available = false;
 let metric = "databaseMs",
   statistic = "mean";
@@ -96,7 +95,6 @@ function guard(fn) {
 
 // Disable every job button while a job runs; only one job runs at a time.
 function busy(value) {
-  isBusy = value;
   document
     .querySelectorAll("[data-action]")
     .forEach((button) => (button.disabled = value));
@@ -105,7 +103,7 @@ function busy(value) {
 
 // Fill every database selector with the same options.
 const targetOptions =
-  '<option value="all">Alle drei · SQL + Embedded + Referenced</option><option value="both">SQL + Embedded</option>' +
+  '<option value="all">Alle drei</option><option value="both">SQL + Embedded</option>' +
   Object.entries(names)
     .map(([v, n]) => `<option value="${v}">${n}</option>`)
     .join("");
@@ -122,7 +120,7 @@ function renderState(state) {
   $("#lab-state").innerHTML = Object.entries(state.databases)
     .map(
       ([target, value]) =>
-        `<tr><td>${names[target]}</td>${value.online ? `<td>${number(value.counts.captures)}</td><td>${number(value.counts.species)}</td><td>${number(value.counts.moves)}</td><td>${value.indexed ? "Aktiv" : "Aus"}</td>` : `<td colspan="4" class="lab-state-error">Nicht erreichbar · ${escape(value.error)}</td>`}</tr>`,
+        `<tr><td>${names[target]}</td>${value.online ? `<td>${number(value.counts.captures)}</td><td>${number(value.counts.species)}</td><td>${number(value.counts.moves)}</td><td>${value.indexed ? "Aktiv" : "Aus"}</td>` : `<td colspan="4" class="lab-state-error">Nicht erreichbar: ${escape(value.error)}</td>`}</tr>`,
     )
     .join("");
   busy(state.busy);
@@ -141,7 +139,7 @@ function renderHistory() {
             `<tr><td>${escape(new Date(job.startedAt).toLocaleString("de-AT"))}</td><td>${labels[job.action] || escape(job.action)}</td><td>${escape(names[job.result.request.target] || job.result.request.target)}</td><td>${escape(job.status)}</td><td>${duration(job.durationMs)}</td><td><button class="button" data-job="${job.id}">Ansehen</button></td></tr>`,
         )
         .join("")
-    : '<tr><td class="empty-history" colspan="6">Noch keine Läufe. Beginne mit einem gemeinsamen Datenbatch.</td></tr>';
+    : '<tr><td class="empty-history" colspan="6">Noch keine Läufe.</td></tr>';
 }
 
 function operationTitle(id) {
@@ -151,7 +149,7 @@ function operationTitle(id) {
 }
 
 function statsTable(phase) {
-  return `<details class="stats-detail"><summary>Streuung, Konfidenzintervalle & Stichprobengröße</summary><p class="comparison-warning">${selectedJob?.result.request.vus > 1 ? "Bei parallelen VUs werden keine Konfidenzintervalle ausgewiesen." : "95%-t-Intervalle schätzen den Mittelwert innerhalb dieses Laufs; sie beweisen keine allgemeine Überlegenheit."} Wenige Messungen ergeben instabile Quantile und Intervalle. Wiederholte Requests sind keine unabhängigen Versuchsreihen.</p><div class="table-scroll"><table><thead><tr><th>Operation / Datenbank</th><th>n</th><th>Mittel</th><th>SD</th><th>CV</th><th>95%-Intervall</th></tr></thead><tbody>${phase.results
+  return `<details class="stats-detail"><summary>Streuung und Intervalle</summary><p class="comparison-warning">${selectedJob?.result.request.vus > 1 ? "Bei parallelen VUs werden keine Konfidenzintervalle ausgewiesen." : "95%-t-Intervalle schätzen den Mittelwert innerhalb dieses Laufs; sie beweisen keine allgemeine Überlegenheit."}</p><div class="table-scroll"><table><thead><tr><th>Operation / Datenbank</th><th>n</th><th>Mittel</th><th>SD</th><th>CV</th><th>95%-Intervall</th></tr></thead><tbody>${phase.results
     .map((row) => {
       const s = row.analysis[metric];
       return `<tr><td>${escape(operationTitle(row.queryId))} · ${names[row.database]}</td><td>${s.n}</td><td>${duration(s.mean)}</td><td>${duration(s.standardDeviation)}</td><td>${number(s.coefficientOfVariation)} %</td><td>${s.confidence95 ? `${number(s.confidence95.lower)} … ${number(s.confidence95.upper)} ms` : "—"}</td></tr>`;
@@ -171,7 +169,7 @@ function comparison(phase) {
         ordered = [...rows].sort((a, b) => a.value - b.value);
       const fastest = ordered[0],
         slowest = ordered.at(-1);
-      return `<article class="operation-comparison"><h4>${escape(operationTitle(op))}</h4>${rows.map((row) => `<div class="lab-bar"><span>${names[row.database]}</span><div class="bar-track"><div class="bar-fill ${colors[row.database]}" style="width:${(100 * row.value) / max}%"></div></div><strong>${duration(row.value)}</strong></div>`).join("")}${ordered.length > 1 ? `<p>Kleinster Messwert: <strong>${names[fastest.database]}</strong>. Abstand zum größten: ${duration(slowest.value - fastest.value)}; Verhältnis ${fastest.value ? number(slowest.value / fastest.value) : "—"}×. Pro Operation eigene Balkenskala.</p>` : ""}</article>`;
+      return `<article class="operation-comparison"><h4>${escape(operationTitle(op))}</h4>${rows.map((row) => `<div class="lab-bar"><span>${names[row.database]}</span><div class="bar-track"><div class="bar-fill ${colors[row.database]}" style="width:${(100 * row.value) / max}%"></div></div><strong>${duration(row.value)}</strong></div>`).join("")}${ordered.length > 1 ? `<p>Schnellste: <strong>${names[fastest.database]}</strong>, ${fastest.value ? number(slowest.value / fastest.value) : "—"}× schneller als die langsamste.</p>` : ""}</article>`;
     })
     .join("");
 }
@@ -180,7 +178,7 @@ function indexComparison(phases) {
   const off = phases.find((p) => !p.indexed),
     on = phases.find((p) => p.indexed);
   if (!off?.results.length || !on?.results.length) return "";
-  return `<details class="stats-detail"><summary>Indexeffekt · gleiche Datenbank, gleiche Operation</summary><div class="table-scroll"><table><thead><tr><th>Datenbank / Operation</th><th>Ohne Index</th><th>Mit Index</th><th>Mit / ohne</th></tr></thead><tbody>${off.results
+  return `<details class="stats-detail"><summary>Indexeffekt</summary><div class="table-scroll"><table><thead><tr><th>Datenbank / Operation</th><th>Ohne Index</th><th>Mit Index</th><th>Mit / ohne</th></tr></thead><tbody>${off.results
     .map((row) => {
       const other = on.results.find(
         (x) => x.database === row.database && x.queryId === row.queryId,
@@ -234,76 +232,25 @@ function renderJob(job) {
       )
       .join(
         "",
-      )}</select></label></div><p class="comparison-warning">DB-Zeit enthält Treiber und vollständigen Ergebnisverbrauch. Gesamtzeit enthält zusätzlich Mongo-Datenkopie bzw. Editor-Verbindung, Generierung und Cleanup. HTTP-Laufzeiten stehen in der k6-Zusammenfassung. Mongo-Schreibkonkurrenz läuft auf separaten Kopien; PostgreSQL-Writes sperren dieselben Zeilen und werden zurückgerollt.</p>`;
+      )}</select></label></div><p class="comparison-warning">DB-Zeit: Abfrage bis zum vollständigen Ergebnis. Gesamt: zusätzlich Vorbereitung und Aufräumen.</p>`;
     for (const phase of phases) {
-      html += `<section class="lab-phase"><h3>${phase.indexed ? "Mit" : "Ohne"} Zusatzindex</h3><p class="muted">${phase.completed} / ${phase.expected} Samples · Indexaufbau ${duration(phase.indexOperations.reduce((sum, r) => sum + r.durationMs, 0))} · Planner ${duration(phase.analyzeMs)} · Warm-up ${duration(phase.warmupMs)}</p>`;
+      html += `<section class="lab-phase"><h3>${phase.indexed ? "Mit" : "Ohne"} Zusatzindex</h3><p class="muted">${phase.completed} / ${phase.expected} Messungen</p>`;
       if (phase.results.length) html += comparison(phase) + statsTable(phase);
       if (phase.summary)
-        html += `<details class="stats-detail"><summary>k6: HTTP-Zeiten, Requests, Fehlerraten & vollständige Summary</summary><pre>${escape(JSON.stringify(phase.summary, null, 2))}</pre></details>`;
+        html += `<details class="stats-detail"><summary>k6-Zusammenfassung</summary><pre>${escape(JSON.stringify(phase.summary, null, 2))}</pre></details>`;
       if (phase.log)
         html += `<details class="stats-detail"><summary>k6-Protokoll</summary><pre>${escape(phase.log)}</pre></details>`;
       html += "</section>";
     }
     html += indexComparison(phases);
     if (Object.keys(job.result.restoredIndexes || {}).length)
-      html += `<p class="muted">Indexzustand wiederhergestellt: ${Object.entries(
+      html += `<p class="muted">Index zurückgesetzt: ${Object.entries(
         job.result.restoredIndexes,
       )
         .map(([target, on]) => names[target] + ": " + (on ? "an" : "aus"))
         .join(" · ")}</p>`;
   }
   $("#lab-job-result").innerHTML = html;
-}
-
-function renderQueries() {
-  $("#query-presets").innerHTML = catalog
-    .map(
-      (query) =>
-        `<details class="query-card"><summary>${escape(query.title)}<span class="kind">${query.kind}</span></summary><div class="code-grid">${[
-          ["PostgreSQL", query.sql],
-          ["MongoDB Embedded", query.mongo],
-          ["MongoDB Referenced", query.mongoRef || query.mongo],
-        ]
-          .map(
-            ([name, code]) =>
-              `<div><label>${name}</label><pre>${escape(code)}</pre></div>`,
-          )
-          .join(
-            "",
-          )}</div><div class="actions">${["all", "postgres", "mongo_embedded", "mongo_referenced"].map((target) => `<button class="button ${target === "all" ? "primary" : ""}" data-query="${query.id}" data-query-target="${target}" data-action>${target === "all" ? "Alle drei" : names[target]} testen</button>`).join("")}<button class="button" data-load="${query.id}">In Editoren laden</button></div></details>`,
-    )
-    .join("");
-  $("#custom-preset").innerHTML = catalog
-    .map(
-      (query) => `<option value="${query.id}">${escape(query.title)}</option>`,
-    )
-    .join("");
-}
-
-// Editors: drafts survive reloads through localStorage; presets fill all three.
-function saveDrafts() {
-  try {
-    localStorage.setItem(
-      "pokelab-benchmark-editors",
-      JSON.stringify({
-        sql: $("#custom-sql").value,
-        mongo: $("#custom-mongo").value,
-        mongoRef: $("#custom-mongoRef").value,
-      }),
-    );
-  } catch {
-    /* Draft persistence is optional in private browsing. */
-  }
-}
-
-function loadPreset(id) {
-  const query = catalog.find((q) => q.id === id);
-  if (!query) return;
-  $("#custom-sql").value = query.sql;
-  $("#custom-mongo").value = query.mongo;
-  $("#custom-mongoRef").value = query.mongoRef || query.mongo;
-  $("#custom-preset").value = id;
-  saveDrafts();
 }
 
 // GET state and jobs; keep polling every second while a job runs.
@@ -393,89 +340,12 @@ $("#index-off").onclick = guard(() =>
   }),
 );
 $("#reset-lab").onclick = guard(async () => {
-  if (
-    confirm(
-      "Ausgewählte Benchmark-Daten endgültig löschen? Die Sammlung bleibt erhalten.",
-    )
-  )
+  if (confirm("Ausgewählte Testdaten löschen? Die Sammlung bleibt erhalten."))
     await start({
       action: "reset",
       target: $("#index-target").value,
       confirm: "RESET BENCHMARK DATA",
     });
-});
-
-// Run the editors' contents; writes are discarded unless the user confirms.
-async function custom(target) {
-  const commit = $("#custom-commit").checked;
-  if (
-    commit &&
-    !confirm(
-      "Änderungen dauerhaft speichern? Danach können sich die Varianten unterscheiden.",
-    )
-  )
-    return;
-  await start({
-    action: "custom",
-    target,
-    commit,
-    sql: $("#custom-sql").value,
-    mongo: $("#custom-mongo").value,
-    mongoRef: $("#custom-mongoRef").value,
-  });
-}
-$("#run-custom-all").onclick = guard(() => custom("all"));
-document
-  .querySelectorAll("[data-custom]")
-  .forEach(
-    (button) => (button.onclick = guard(() => custom(button.dataset.custom))),
-  );
-
-// Ctrl/Cmd+Enter runs the focused editor against its own database.
-for (const [id, target] of [
-  ["sql", "postgres"],
-  ["mongo", "mongo_embedded"],
-  ["mongoRef", "mongo_referenced"],
-]) {
-  $("#custom-" + id).addEventListener("input", saveDrafts);
-  $("#custom-" + id).addEventListener(
-    "keydown",
-    guard(async (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-        e.preventDefault();
-        if (!isBusy) await custom(target);
-      }
-    }),
-  );
-}
-$("#load-preset").onclick = () => loadPreset($("#custom-preset").value);
-
-// Preset cards either load into the editors or run directly on one database.
-$("#query-presets").onclick = guard(async (event) => {
-  const button = event.target.closest("button");
-  if (!button) return;
-  if (button.dataset.load) {
-    loadPreset(button.dataset.load);
-    $(".editor-panel").scrollIntoView({ block: "start" });
-    return;
-  }
-  if (button.dataset.query) {
-    const query = catalog.find((q) => q.id === button.dataset.query);
-    const commit = query.kind === "write" && $("#preset-commit").checked;
-    if (
-      commit &&
-      !confirm(
-        "Diese Mutation im ausgewählten Benchmark-Datenbestand speichern?",
-      )
-    )
-      return;
-    await start({
-      action: "query",
-      target: button.dataset.queryTarget,
-      queryId: query.id,
-      commit,
-    });
-  }
 });
 
 // GET jobs/<id> shows an earlier job.
@@ -508,18 +378,8 @@ $("#download-history").onclick = guard(async () => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
-// Startup: GET catalog for the presets, restore drafts, then load the state.
+// Startup: GET catalog for operation titles, then load the state.
 guard(async () => {
   catalog = (await api("catalog")).queries;
-  renderQueries();
-  let drafts;
-  try {
-    drafts = JSON.parse(localStorage.getItem("pokelab-benchmark-editors"));
-  } catch {}
-  if (drafts) {
-    for (const key of ["sql", "mongo", "mongoRef"])
-      $("#custom-" + key).value =
-        typeof drafts[key] === "string" ? drafts[key] : "";
-  } else loadPreset("find_sorted");
   await refresh();
 })();

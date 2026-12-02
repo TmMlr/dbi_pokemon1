@@ -55,23 +55,35 @@ def columns(ddl):
     return tables
 
 
+def js(value, indent=""):
+    """Render a value as a mongosh literal, broken over lines when it is long."""
+    if not isinstance(value, dict) or not value:
+        return json.dumps(value)
+    keys = [k if re.fullmatch(r"[$\w]+", k) else json.dumps(k) for k in value]
+    inner = [f"{k}: {js(v, indent + '  ')}" for k, v in zip(keys, value.values())]
+    flat = "{ " + ", ".join(inner) + " }"
+    if len(indent) + len(flat) <= 72 and "\n" not in flat:
+        return flat
+    return "{\n" + ",\n".join(indent + "  " + i for i in inner) + "\n" + indent + "}"
+
+
 def shell(collection, method, *args):
-    """Render a mongosh call with compact JSON arguments."""
-    return f"db.{collection}.{method}(" + ", ".join(json.dumps(a) for a in args) + ")"
+    """Render a mongosh call."""
+    return f"db.{collection}.{method}(" + ", ".join(js(a) for a in args) + ")"
 
 
 def pipeline(stages):
     return (
         "db.captures.aggregate([\n"
-        + ",\n".join("  " + json.dumps(s) for s in stages)
+        + ",\n".join("  " + js(s, "  ") for s in stages)
         + "\n])"
     )
 
 
 def queries():
     """Return {operation: {postgres, embedded, referenced}} as display text."""
-    where = f" WHERE {SQL_FILTER}"
-    projected = "SELECT c.id,c.nickname,c.level,c.region FROM captures c"
+    where = "\nWHERE " + SQL_FILTER.replace(">=", " >= ").replace("='", " = '")
+    projected = "SELECT c.id, c.nickname, c.level, c.region\nFROM captures c"
     sort = {"level": -1, "id": 1}
     moves_lookup = {
         "$lookup": {
@@ -93,12 +105,14 @@ def queries():
 
     def full_sql(condition):
         return (
-            "SELECT c.*,s.name species_name,s.type species_type\n"
-            f"FROM captures c JOIN species s ON c.species_id=s.id{condition};\n\n"
-            "SELECT cm.capture_id,m.*\n"
-            "FROM capture_moves cm JOIN moves m ON cm.move_id=m.id\n"
-            f"WHERE cm.capture_id IN (SELECT c.id FROM captures c{condition})\n"
-            "ORDER BY cm.capture_id,m.id;"
+            "SELECT c.*, s.name AS species_name, s.type AS species_type\n"
+            "FROM captures c\nJOIN species s ON c.species_id = s.id"
+            f"{condition};\n\n"
+            "SELECT cm.capture_id, m.*\n"
+            "FROM capture_moves cm\nJOIN moves m ON cm.move_id = m.id\n"
+            "WHERE cm.capture_id IN (\n  SELECT c.id FROM captures c"
+            + condition.replace("\n", " ")
+            + "\n)\nORDER BY cm.capture_id, m.id;"
         )
 
     def full_referenced(query):
@@ -143,19 +157,19 @@ def queries():
             "referenced": found,
         },
         "find_sorted": {
-            "postgres": projected + where + "\nORDER BY c.level DESC,c.id ASC;",
-            "embedded": found + ".sort(" + json.dumps(sort) + ")",
-            "referenced": found + ".sort(" + json.dumps(sort) + ")",
+            "postgres": projected + where + "\nORDER BY c.level DESC, c.id ASC;",
+            "embedded": found + ".sort(" + js(sort) + ")",
+            "referenced": found + ".sort(" + js(sort) + ")",
         },
         "aggregate": {
-            "postgres": "SELECT s.type,COUNT(*) count,SUM(c.level) level_sum\n"
-            "FROM captures c JOIN species s ON c.species_id=s.id\n"
-            'GROUP BY s.type ORDER BY s.type COLLATE "C";',
+            "postgres": "SELECT s.type, COUNT(*) AS count, SUM(c.level) AS level_sum\n"
+            "FROM captures c\nJOIN species s ON c.species_id = s.id\n"
+            'GROUP BY s.type\nORDER BY s.type COLLATE "C";',
             "embedded": pipeline(group),
             "referenced": pipeline([*SPECIES_LOOKUP, *group]),
         },
         "update_filter": {
-            "postgres": "UPDATE captures SET favorite=true" + where + ";",
+            "postgres": "UPDATE captures SET favorite = true" + where + ";",
             "embedded": shell(
                 "captures", "updateMany", FILTER, {"$set": {"favorite": True}}
             ),
@@ -164,7 +178,7 @@ def queries():
             ),
         },
         "update_all": {
-            "postgres": "UPDATE captures SET reviewed=true;",
+            "postgres": "UPDATE captures SET reviewed = true;",
             "embedded": shell(
                 "captures", "updateMany", {}, {"$set": {"reviewed": True}}
             ),

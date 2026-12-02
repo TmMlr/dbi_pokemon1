@@ -45,7 +45,9 @@ let result = null,
   captures = [],
   toastTimer,
   polling = false,
-  collectionRequest = 0;
+  collectionRequest = 0,
+  selectedOperation = "insert",
+  selectedCapture;
 
 // Send a JSON request and throw the server's error message on failure.
 async function api(path, method = "GET", body) {
@@ -78,34 +80,14 @@ function guard(fn) {
   };
 }
 
-// Mandatory benchmark: chart and table of the latest run, run form and polling.
+// Mandatory benchmark: table and growth chart of the selected run.
 
 function renderResults() {
   const size = Number($("#chart-size").value),
-    operation = $("#chart-operation").value;
-  const rows =
-    result?.summary.filter(
-      (r) => r.size === size && r.operation === operation,
-    ) || [];
-  const max = Math.max(...rows.map((r) => r.median_ms), 0.001);
-  $("#chart").innerHTML = rows.length
-    ? variants
-        .filter((v) => rows.some((r) => r.variant === v))
-        .map((v) => {
-          const r = rows.find((r) => r.variant === v);
-          return `<div class="bar-row"><div class="bar-label"><span>${names[v]}</span><strong>${format(r.median_ms)}<small>ms</small></strong></div><div class="bar-track"><div class="bar-fill ${colors[variants.indexOf(v)]}" style="width:${(100 * r.median_ms) / max}%"></div></div></div>`;
-        })
-        .join("")
-    : '<p class="empty">Für diese Größe gibt es keine Messung.</p>';
-  $("#chart").setAttribute(
-    "aria-label",
-    rows
-      .map((r) => `${names[r.variant]}: ${format(r.median_ms)} Millisekunden`)
-      .join("; ") || "Noch keine Messung",
-  );
+    operation = selectedOperation;
   // Each row marks its fastest variant and shows the others as a factor of it;
-  // --heat scales that factor logarithmically up to 100× for the heatmap.
-  const heat = (ratio) => Math.min(Math.log10(ratio) / 2, 1).toFixed(3);
+  // --heat grows linearly with that factor and saturates at 3× for the heatmap.
+  const heat = (ratio) => Math.min((ratio - 1) / 2, 1).toFixed(3);
   $("#result-table").innerHTML = Object.entries(operations)
     .map(([op, label]) => {
       const cells = variants.map((v) =>
@@ -117,7 +99,7 @@ function renderResults() {
       return `<tr data-operation="${op}" class="${op === operation ? "selected" : ""}"><td>${label}</td>${cells
         .map((r) =>
           !r
-            ? "<td>—</td>"
+            ? '<td class="missing">—</td>'
             : r.median_ms === best
               ? `<td class="best" style="--heat:0">${format(r.median_ms)}</td>`
               : `<td style="--heat:${heat(r.median_ms / best)}">${format(r.median_ms)}<small>×${format(r.median_ms / best)}</small></td>`,
@@ -126,7 +108,114 @@ function renderResults() {
     })
     .join("");
   renderQuery(operation);
+  $("#growth-title").textContent = operations[operation];
+  renderGrowth(operation);
 }
+
+// Medians of one operation as [size, ms] per variant, for one run.
+function mediansOf(run, operation, variant) {
+  return (run?.summary || [])
+    .filter((r) => r.variant === variant && r.operation === operation)
+    .map((r) => [r.size, r.median_ms])
+    .sort((a, b) => a[0] - b[0]);
+}
+
+// Measured exponent k in t ∝ n^k between the two largest sizes, where the
+// fixed cost per call matters least: 1 means linear, 0 constant, 2 quadratic.
+function exponent(points) {
+  if (points.length < 2) return null;
+  const [[n1, t1], [n2, t2]] = points.slice(-2);
+  return Math.log(t2 / t1) / Math.log(n2 / n1);
+}
+
+function growthLabel(k) {
+  if (k < 0.3) return "≈ konstant";
+  if (k < 0.8) return "unter linear";
+  if (k < 1.2) return "≈ linear";
+  if (k < 1.8) return "über linear";
+  return "≈ quadratisch";
+}
+
+// Linear axes: lines are the selected run, hollow dots every other run.
+function renderGrowth(operation) {
+  const lines = variants.map((v) => mediansOf(result, operation, v));
+  const others = allResults
+    .filter((run) => run && run.run_id !== result?.run_id)
+    .flatMap((run) =>
+      variants.flatMap((v, i) =>
+        mediansOf(run, operation, v).map(([n, ms]) => [n, ms, i]),
+      ),
+    );
+  // The axis follows the medians; outlier repetitions are clipped at the top.
+  const all = [...lines.flat(), ...others];
+  if (!all.length) {
+    $("#growth-chart").innerHTML = '<p class="empty">Noch keine Messung.</p>';
+    $("#growth-table").innerHTML = "";
+    return;
+  }
+
+  const tick = (max) => {
+    const step = 10 ** Math.floor(Math.log10(max / 4));
+    return [1, 2, 5, 10].map((m) => m * step).find((s) => max / s <= 5);
+  };
+  const W = 560,
+    H = 260,
+    L = 70,
+    R = 30,
+    T = 12,
+    B = 28;
+  const maxN = Math.max(...all.map(([n]) => n)),
+    maxMs = Math.max(...all.map(([, ms]) => ms)) * 1.15;
+  const xStep = tick(maxN),
+    yStep = tick(maxMs);
+  const top = yStep * Math.ceil(maxMs / yStep);
+  const x = (n) => L + (n / maxN) * (W - L - R);
+  const y = (ms) => T + (1 - ms / top) * (H - T - B);
+
+  let svg = "";
+  const spread = {};
+  for (let v = 0; v <= top + 1e-9; v += yStep)
+    svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString("de-AT")} ms</text>`;
+  for (let n = 0; n <= maxN; n += xStep)
+    svg += `<text x="${x(n)}" y="${H - 8}" text-anchor="middle">${n.toLocaleString("de-AT")}</text>`;
+  for (const [n, ms, i] of others)
+    svg += `<circle class="other" cx="${x(n)}" cy="${y(ms)}" r="3.5" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, anderer Lauf: ${format(ms)} ms</title></circle>`;
+  // Vertical bars span the fastest to the slowest repetition.
+  for (const r of result?.rows || [])
+    if (r.operation === operation) {
+      const i = variants.indexOf(r.variant);
+      const key = r.size + r.variant;
+      spread[key] ??= { n: r.size, i, lo: r.ms, hi: r.ms };
+      spread[key].lo = Math.min(spread[key].lo, r.ms);
+      spread[key].hi = Math.max(spread[key].hi, r.ms);
+    }
+  for (const { n, i, lo, hi } of Object.values(spread))
+    svg += `<line class="range" x1="${x(n)}" x2="${x(n)}" y1="${y(lo)}" y2="${y(Math.min(hi, top))}" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}: ${format(lo)}–${format(hi)} ms</title></line>`;
+  lines.forEach((points, i) => {
+    if (!points.length) return;
+    svg += `<polyline class="series" style="--c:var(--${colors[i]})" points="${points.map(([n, ms]) => `${x(n)},${y(ms)}`).join(" ")}"/>`;
+    svg += points
+      .map(
+        ([n, ms]) =>
+          `<circle class="own" cx="${x(n)}" cy="${y(ms)}" r="4" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, ${n.toLocaleString("de-AT")} Fänge: ${format(ms)} ms</title></circle>`,
+      )
+      .join("");
+  });
+  $("#growth-chart").innerHTML =
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Laufzeit nach Datenmenge: ${operations[operation]}">${svg}</svg>`;
+
+  $("#growth-table").innerHTML = variants
+    .map((v, i) => {
+      const points = lines[i];
+      const k = exponent(points);
+      if (k === null) return "";
+      const [, t1] = points.at(-2),
+        [, t2] = points.at(-1);
+      return `<tr><td><i class="swatch ${colors[i]}"></i>${names[v]}</td><td>${format(t1)} → ${format(t2)} ms</td><td><strong>${format(k)}</strong> · ${growthLabel(k)}</td></tr>`;
+    })
+    .join("");
+}
+
 function renderQuery(operation) {
   const query = models?.queries[operation];
   $("#query-title").textContent = operations[operation];
@@ -144,29 +233,72 @@ document.querySelectorAll("[data-mode]").forEach((button) =>
 $("#result-table").addEventListener("click", (event) => {
   const row = event.target.closest("tr[data-operation]");
   if (!row) return;
-  $("#chart-operation").value = row.dataset.operation;
+  selectedOperation = row.dataset.operation;
   renderResults();
 });
 
 // GET /api/results returns the latest saved run, or null before the first one.
+// GET /api/runs lists the reference, the last CLI run and every dashboard
+// run; GET /api/results?run=<name> loads one of them.
+let runs = [],
+  allResults = [];
+
+function runLabel(run) {
+  const kind =
+    run.name === "reference"
+      ? "Referenz"
+      : run.name === "latest"
+        ? "CLI-Lauf"
+        : "Live";
+  const date = new Date(run.createdAt).toLocaleString("de-AT", {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+  const sizes =
+    run.sizes.length === 4
+      ? ""
+      : " · " + run.sizes.map((n) => n.toLocaleString("de-AT")).join(" / ");
+  return `${kind} · ${date} · ${run.repeats}×${sizes}`;
+}
+
+async function loadRuns(select) {
+  runs = await api("/api/runs");
+  $("#run-select").innerHTML = runs
+    .map((r) => `<option value="${r.name}">${escapeHTML(runLabel(r))}</option>`)
+    .join("");
+  if (select && runs.some((r) => r.name === select))
+    $("#run-select").value = select;
+  // The growth chart combines the medians of every run.
+  allResults = await Promise.all(
+    runs.map((r) => api("/api/results?run=" + encodeURIComponent(r.name))),
+  );
+}
+
 async function loadResults() {
-  result = await api("/api/results");
+  const name = $("#run-select").value;
+  result = name
+    ? await api("/api/results?run=" + encodeURIComponent(name))
+    : null;
   if (result) {
     $("#measurement-count").textContent = result.rows.length;
     $("#result-date").textContent = new Date(result.created_at).toLocaleString(
       "de-AT",
     );
     $("#verified-label").textContent =
-      `${result.config.repeats} Wiederholungen · ` +
-      (result.rows.every((r) => r.verified) ? "alle geprüft" : "Prüfung offen");
-    $("#run-id").textContent = result.run_id;
-    if (!result.config.sizes.includes(Number($("#chart-size").value)))
-      $("#chart-size").value = String(result.config.sizes.at(-1));
+      `${result.config.repeats} Wiederholungen` +
+      (result.rows.every((r) => r.verified) ? "" : " · ungeprüft");
+    const size = $("#chart-size").value;
+    $("#chart-size").innerHTML = [...result.config.sizes]
+      .reverse()
+      .map((n) => `<option value="${n}">${n.toLocaleString("de-AT")}</option>`)
+      .join("");
+    if (result.config.sizes.includes(Number(size)))
+      $("#chart-size").value = size;
   }
   renderResults();
 }
+$("#run-select").addEventListener("change", guard(loadResults));
 
-// GET /api/benchmark reports progress; poll until the background run ends.
 async function poll() {
   if (polling) return;
   polling = true;
@@ -184,10 +316,12 @@ async function poll() {
         `Läuft: ${state.progress.done} / ${state.progress.total} Messungen${state.progress.variant ? " · " + names[state.progress.variant] : ""}`;
       setTimeout(poll, 1200);
     } else if (state.status === "completed") {
-      // Report completion only once the new results are on screen.
-      await loadResults();
-      $("#job-state").textContent =
-        "Abgeschlossen. Alle Ergebnisse wurden geprüft.";
+      // Report completion only once the new run is selected and on screen.
+      if (state.run_id && $("#run-select").value !== "local-" + state.run_id) {
+        await loadRuns("local-" + state.run_id);
+        await loadResults();
+      }
+      $("#job-state").textContent = "Abgeschlossen.";
     } else if (state.status === "failed") {
       $("#job-state").textContent = state.error;
       toast(state.error, true);
@@ -214,7 +348,7 @@ $("#benchmark-form").addEventListener(
     // Clear the previous run's status so it can't be mistaken for this one.
     $("#job-state").textContent = "Startet …";
     await api("/api/benchmark", "POST", {
-      sizes: scale === "all" ? [100, 1000, 100000] : [Number(scale)],
+      sizes: scale === "all" ? [100, 1000, 10000, 100000] : [Number(scale)],
       repeats: Number($("#repeats").value),
       variants: selected,
     });
@@ -222,7 +356,6 @@ $("#benchmark-form").addEventListener(
   }),
 );
 $("#chart-size").addEventListener("change", renderResults);
-$("#chart-operation").addEventListener("change", renderResults);
 // Views are addressable as /#models etc., so the lab page can link to them.
 async function showView(view) {
   document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== view));
@@ -230,7 +363,10 @@ async function showView(view) {
     .querySelectorAll("[data-view]")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   if (view === "collection") await loadCollection();
-  if (view === "models") renderModels();
+  if (view === "models") {
+    renderModels();
+    await loadRunnerData();
+  }
 }
 document.querySelectorAll("[data-view]").forEach((button) =>
   button.addEventListener(
@@ -338,7 +474,7 @@ function renderModels() {
         record.moves.map((m) => ({ capture_id: record.id, move_id: m.id })),
       ),
       embedded:
-        '<p class="map-note">Keine eigene Struktur: das Array <code>moves</code> oben ersetzt die Verknüpfungstabelle.</p>',
+        '<p class="map-note">Kein eigener Eintrag: <code>moves</code> steckt im Dokument.</p>',
       referenced: doc("captures", { move_ids: referenced.move_ids }),
     },
   ];
@@ -400,6 +536,196 @@ function renderModels() {
   $("#model-referenced").textContent = JSON.stringify(referenced, null, 2);
 }
 
+// Query runner on the lab's fixture data. POST /api/benchmark/jobs starts a
+// custom-query job; GET /api/benchmark/jobs/<id> is polled until it ends.
+const editors = {
+  postgres: "#custom-sql",
+  mongo_embedded: "#custom-mongo",
+  mongo_referenced: "#custom-mongoRef",
+};
+const kinds = { read: "Lesen", write: "Schreiben", constraint: "Constraint" };
+let presets = [],
+  running = false;
+
+function renderPresets() {
+  $("#runner-presets").innerHTML = Object.entries(kinds)
+    .map(
+      ([kind, title]) =>
+        `<div><span>${title}</span>${presets
+          .filter((q) => q.kind === kind)
+          .map(
+            (q) =>
+              `<button type="button" class="chip" data-preset="${q.id}">${escapeHTML(q.title)}</button>`,
+          )
+          .join("")}</div>`,
+    )
+    .join("");
+}
+
+function saveDrafts() {
+  try {
+    localStorage.setItem(
+      "pokelab-editors",
+      JSON.stringify(
+        Object.fromEntries(
+          Object.values(editors).map((id) => [id, $(id).value]),
+        ),
+      ),
+    );
+  } catch {
+    /* Drafts are optional in private browsing. */
+  }
+}
+
+function loadPreset(id) {
+  const query = presets.find((q) => q.id === id);
+  $("#custom-sql").value = query.sql;
+  $("#custom-mongo").value = query.mongo;
+  $("#custom-mongoRef").value = query.mongoRef || query.mongo;
+  document
+    .querySelectorAll("[data-preset]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.preset === id));
+  saveDrafts();
+}
+
+function renderRun(result) {
+  let html = `<p><strong>${format(result.databaseMs)} ms</strong> · ${result.rows.toLocaleString("de-AT")} ${result.modified != null ? "geändert" : "Treffer"} · ${result.committed ? "gespeichert" : result.isolated ? "verworfen" : "nur gelesen"}</p>`;
+  if (result.expectedError)
+    html += `<p class="runner-error">Abgelehnt: ${escapeHTML(result.expectedError.code)} · ${escapeHTML(result.expectedError.message)}</p>`;
+  if (!result.preview?.length) return html;
+  if (result.database !== "postgres")
+    return html + `<pre>${jsonHTML(result.preview)}</pre>`;
+  const columns = Object.keys(result.preview[0]);
+  return (
+    html +
+    `<div class="table-scroll"><table><thead><tr>${columns.map((c) => `<th>${escapeHTML(c)}</th>`).join("")}</tr></thead><tbody>${result.preview
+      .map(
+        (row) =>
+          `<tr>${columns.map((c) => `<td>${escapeHTML(row[c])}</td>`).join("")}</tr>`,
+      )
+      .join("")}</tbody></table></div>`
+  );
+}
+
+async function workbenchJob(body) {
+  let job = await api("/api/benchmark/jobs", "POST", body);
+  while (job.status === "running") {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    job = await api("/api/benchmark/jobs/" + job.id);
+  }
+  return job;
+}
+
+async function runQuery(target) {
+  if (running) return;
+  const commit = $("#custom-commit").checked;
+  if (
+    commit &&
+    !confirm(
+      "Änderungen behalten? Die Varianten können danach voneinander abweichen.",
+    )
+  )
+    return;
+
+  const targets = target === "all" ? Object.keys(editors) : [target];
+  running = true;
+  document.querySelectorAll("[data-run]").forEach((b) => (b.disabled = true));
+  for (const t of targets)
+    $("#result-" + t).innerHTML = '<p class="fine">Läuft …</p>';
+  try {
+    const job = await workbenchJob({
+      action: "custom",
+      target,
+      commit,
+      sql: $("#custom-sql").value,
+      mongo: $("#custom-mongo").value,
+      mongoRef: $("#custom-mongoRef").value,
+    });
+
+    for (const t of targets) $("#result-" + t).innerHTML = "";
+    for (const run of job.result.operations || [])
+      $("#result-" + run.database).innerHTML = renderRun(run);
+    if (job.error)
+      $("#result-" + targets[0]).innerHTML +=
+        `<p class="runner-error">${escapeHTML(job.error)}</p>`;
+  } catch (error) {
+    for (const t of targets) $("#result-" + t).innerHTML = "";
+    throw error;
+  } finally {
+    running = false;
+    document
+      .querySelectorAll("[data-run]")
+      .forEach((b) => (b.disabled = false));
+    await loadRunnerData();
+  }
+}
+
+// Shows the captures per variant, since queries only compare on equal data.
+async function loadRunnerData() {
+  const state = await api("/api/benchmark/state");
+  $("#runner-data").textContent =
+    "Fänge: " +
+    variants
+      .map((v) => {
+        const db = state.databases[v];
+        return `${names[v]} ${db?.online ? db.counts.captures.toLocaleString("de-AT") : "offline"}`;
+      })
+      .join(" · ");
+}
+
+// Resets every variant and inserts the same 1.000 seeded captures.
+$("#runner-seed").addEventListener("click", async () => {
+  if (running) return;
+  running = true;
+  $("#runner-seed").disabled = true;
+  $("#runner-data").textContent = "Lädt Testdaten …";
+  try {
+    await workbenchJob({ action: "reset", confirm: "RESET BENCHMARK DATA" });
+    const job = await workbenchJob({ action: "insert", count: 1000, seed: 42 });
+    if (job.error) $("#runner-data").textContent = job.error;
+  } finally {
+    running = false;
+    $("#runner-seed").disabled = false;
+    await loadRunnerData();
+  }
+});
+
+async function initRunner() {
+  presets = (await api("/api/benchmark/catalog")).queries;
+  renderPresets();
+  let drafts;
+  try {
+    drafts = JSON.parse(localStorage.getItem("pokelab-editors"));
+  } catch {}
+  if (drafts)
+    for (const id of Object.values(editors))
+      $(id).value = typeof drafts[id] === "string" ? drafts[id] : "";
+  else loadPreset("find_sorted");
+}
+
+$("#runner-presets").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-preset]");
+  if (button) loadPreset(button.dataset.preset);
+});
+document.querySelectorAll("[data-run]").forEach((button) =>
+  button.addEventListener(
+    "click",
+    guard(() => runQuery(button.dataset.run)),
+  ),
+);
+for (const [target, id] of Object.entries(editors)) {
+  $(id).addEventListener("input", saveDrafts);
+  $(id).addEventListener(
+    "keydown",
+    guard(async (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        await runQuery(target);
+      }
+    }),
+  );
+}
+
 // Capture collection: one card per Pokémon, colored by species type.
 
 const typeColors = {
@@ -419,42 +745,73 @@ const variantQuery = () =>
 // request supersedes older ones, so late responses cannot overwrite it.
 async function loadCollection() {
   const request = ++collectionRequest;
-  $("#capture-grid").innerHTML = '<p class="empty">Sammlung wird geladen …</p>';
   try {
-    const data = await api(
-      "/api/captures" +
-        variantQuery() +
-        ($("#collection-filter").checked ? "&filtered=true" : ""),
-    );
+    const data = await api("/api/captures" + variantQuery());
     if (request !== collectionRequest) return;
     captures = data.items;
     $("#collection-count").textContent =
       data.total > data.items.length
         ? `${data.total} Fänge, die ersten ${data.items.length} angezeigt`
         : `${data.total} Fänge`;
-    $("#capture-grid").innerHTML = captures.length
+    $("#capture-rows").innerHTML = captures.length
       ? captures
-          .map((r) => {
-            const moves = r.moves
-              .map(
-                (m) => `<li>${escapeHTML(m.name)}<span>${m.power}</span></li>`,
-              )
-              .join("");
-            return `<article class="capture-card" style="--type:${typeColors[r.species.type] || "#888"}"><div class="card-top"><span class="type-badge">${escapeHTML(r.species.type)}</span>${r.shiny ? '<span class="card-shiny">★ Shiny</span>' : ""}<span class="card-number">#${String(r.id).padStart(4, "0")}</span></div><h2>${escapeHTML(r.nickname)}</h2><p class="card-meta">${escapeHTML(r.species.name)} · ${escapeHTML(r.region)}</p><div class="card-level"><span>Lv. ${r.level}</span><span class="level-bar"><i style="width:${r.level}%"></i></span></div><ul class="card-moves">${moves}</ul><div class="card-actions"><button class="text-button" data-edit="${r.id}">Bearbeiten</button><button class="text-button" data-json="${r.id}">JSON</button><button class="text-button" data-delete="${r.id}" aria-label="${escapeHTML(r.nickname)} löschen">Löschen</button></div></article>`;
-          })
+          .map(
+            (r) =>
+              `<tr data-select="${r.id}" style="--type:${typeColors[r.species.type] || "#888"}"><td class="num">${r.id}</td><td><strong>${escapeHTML(r.nickname)}</strong>${r.shiny ? ' <span class="card-shiny">★</span>' : ""}</td><td><i class="type-dot"></i>${escapeHTML(r.species.name)}</td><td>${escapeHTML(r.region)}</td><td><div class="level-cell"><span>${r.level}</span><span class="level-bar"><i style="width:${r.level}%"></i></span></div></td><td class="moves-cell">${r.moves.map((m) => escapeHTML(m.name)).join(", ")}</td></tr>`,
+          )
           .join("")
-      : '<p class="empty">Keine Einträge gefunden. Lege ein Pokémon an oder ändere den Filter.</p>';
+      : '<tr><td colspan="6" class="empty">Keine Einträge.</td></tr>';
+    if (!captures.some((r) => r.id === selectedCapture))
+      selectedCapture = captures[0]?.id;
+    renderDetail();
   } catch (error) {
     if (request === collectionRequest) {
-      $("#capture-grid").innerHTML =
-        '<p class="empty">Sammlung nicht erreichbar. Starte die Datenbanken mit just db.</p>';
+      $("#capture-rows").innerHTML =
+        '<tr><td colspan="6" class="empty">Sammlung nicht erreichbar.</td></tr>';
       $("#collection-count").textContent = "Laden fehlgeschlagen";
     }
     throw error;
   }
 }
+// Detail of the selected capture, including the document the API returned.
+function renderDetail() {
+  document
+    .querySelectorAll("[data-select]")
+    .forEach((row) =>
+      row.classList.toggle(
+        "selected",
+        Number(row.dataset.select) === selectedCapture,
+      ),
+    );
+  const r = captures.find((c) => c.id === selectedCapture);
+  if (!r) {
+    $("#capture-detail").innerHTML =
+      '<p class="empty">Keinen Fang ausgewählt.</p>';
+    return;
+  }
+  const moves = r.moves
+    .map(
+      (m) =>
+        `<li><span>${escapeHTML(m.name)}</span><span class="level-bar"><i style="width:${m.power}%"></i></span><span>${m.power}</span></li>`,
+    )
+    .join("");
+  $("#capture-detail").style.setProperty(
+    "--type",
+    typeColors[r.species.type] || "#888",
+  );
+  $("#capture-detail").innerHTML =
+    `<div class="card-top"><span class="type-badge">${escapeHTML(r.species.type)}</span>${r.shiny ? '<span class="card-shiny">★ Shiny</span>' : ""}<span class="card-number">#${String(r.id).padStart(4, "0")}</span></div><h2>${escapeHTML(r.nickname)}</h2><p class="card-meta">${escapeHTML(r.species.name)} · ${escapeHTML(r.region)} · Lv. ${r.level}</p><ul class="detail-moves">${moves}</ul><div class="card-actions"><button class="button" data-edit="${r.id}">Bearbeiten</button><button class="button danger" data-delete="${r.id}" aria-label="${escapeHTML(r.nickname)} löschen">Löschen</button></div><h3>Dokument</h3><pre>${jsonHTML(r)}</pre>`;
+}
+
+$("#capture-rows").addEventListener("click", (event) => {
+  const row = event.target.closest("[data-select]");
+  if (!row) return;
+  selectedCapture = Number(row.dataset.select);
+  renderDetail();
+  if (matchMedia("(max-width: 900px)").matches)
+    $("#capture-detail").scrollIntoView({ block: "start" });
+});
 $("#collection-variant").addEventListener("change", guard(loadCollection));
-$("#collection-filter").addEventListener("change", guard(loadCollection));
 $("#refresh").addEventListener("click", guard(loadCollection));
 
 // POST /api/captures/seed appends 24 generated captures.
@@ -480,9 +837,10 @@ function openEditor(record) {
   $("#region").value = record?.region || "Kanto";
   $("#shiny").checked = record?.shiny || false;
   const moves = record?.moves.map((m) => m.id) || [1, 2, 3, 8];
-  [...$("#moves").options].forEach(
-    (o) => (o.selected = moves.includes(Number(o.value))),
-  );
+  $("#moves")
+    .querySelectorAll("input")
+    .forEach((box) => (box.checked = moves.includes(Number(box.value))));
+  updateMoves();
   $("#form-error").textContent = "";
   $("#capture-dialog").showModal();
 }
@@ -490,29 +848,17 @@ $("#add-capture").addEventListener("click", () => openEditor());
 $("#close-dialog").addEventListener("click", () =>
   $("#capture-dialog").close(),
 );
-$("#close-json").addEventListener("click", () => $("#json-dialog").close());
 
-// Card buttons show the JSON, open the editor or DELETE /api/captures/<id>.
-$("#capture-grid").addEventListener(
+// Detail buttons open the editor or DELETE /api/captures/<id>.
+$("#capture-detail").addEventListener(
   "click",
   guard(async (event) => {
     const target = event.target.closest("button");
     if (!target) return;
-    const id = Number(
-      target.dataset.edit || target.dataset.json || target.dataset.delete,
-    );
+    const id = Number(target.dataset.edit || target.dataset.delete);
     const record = captures.find((r) => r.id === id);
     if (target.dataset.edit) openEditor(record);
-    if (target.dataset.json) {
-      $("#json-content").textContent = JSON.stringify(record, null, 2);
-      $("#json-dialog").showModal();
-    }
-    if (
-      target.dataset.delete &&
-      confirm(
-        `„${record.nickname}“ dauerhaft aus dieser Demo-Sammlung löschen?`,
-      )
-    ) {
+    if (target.dataset.delete && confirm(`„${record.nickname}“ löschen?`)) {
       await api("/api/captures/" + id + variantQuery(), "DELETE", {});
       await loadCollection();
       toast("Eintrag gelöscht.");
@@ -530,7 +876,9 @@ $("#capture-form").addEventListener("submit", async (event) => {
     species_id: Number($("#species").value),
     region: $("#region").value,
     shiny: $("#shiny").checked,
-    move_ids: [...$("#moves").selectedOptions].map((o) => Number(o.value)),
+    move_ids: [...$("#moves").querySelectorAll(":checked")].map((box) =>
+      Number(box.value),
+    ),
   };
   try {
     await api(
@@ -546,6 +894,16 @@ $("#capture-form").addEventListener("submit", async (event) => {
   }
 });
 
+// At most four moves: further boxes are disabled once four are checked.
+function updateMoves() {
+  const checked = $("#moves").querySelectorAll(":checked").length;
+  $("#move-count").textContent = `${checked} / 4`;
+  $("#moves")
+    .querySelectorAll("input:not(:checked)")
+    .forEach((box) => (box.disabled = checked >= 4));
+}
+$("#moves").addEventListener("change", updateMoves);
+
 // Startup: GET /api/catalog fills the form options, GET /api/health shows
 // whether both databases are reachable.
 async function init() {
@@ -559,10 +917,12 @@ async function init() {
   $("#moves").innerHTML = catalog.moves
     .map(
       (m) =>
-        `<option value="${m.id}">${escapeHTML(m.name)} · ${m.power}</option>`,
+        `<label class="move-chip"><input type="checkbox" value="${m.id}" /><span>${escapeHTML(m.name)}</span><small>${m.power}</small></label>`,
     )
     .join("");
   models = await api("/api/models");
+  await initRunner();
+  await loadRuns();
   await loadResults();
   await poll();
   const view = location.hash.slice(1);

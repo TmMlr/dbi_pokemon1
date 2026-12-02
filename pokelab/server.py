@@ -12,6 +12,7 @@ from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import re
 import threading
 from urllib.parse import parse_qs, urlparse
 
@@ -27,6 +28,39 @@ from .bench_queries import QUERIES
 DEMO_LOCK = threading.RLock()
 JOB_LOCK = threading.Lock()
 JOB = {"status": "idle"}
+RESULTS = ROOT / "results"
+RUN_NAME = re.compile(r"reference|latest|local-[\w-]+")
+
+
+def result_runs():
+    """List completed runs: the reference, the last CLI run, then dashboard runs."""
+    runs = []
+    for file in [
+        RESULTS / "reference.json",
+        RESULTS / "latest.json",
+        *RESULTS.glob("local-*.json"),
+    ]:
+        try:
+            data = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get("status") != "completed":
+            continue
+        runs.append(
+            {
+                "name": file.stem,
+                "createdAt": data["created_at"],
+                "sizes": data["config"]["sizes"],
+                "repeats": data["config"]["repeats"],
+                "variants": data["config"]["variants"],
+                "measurements": len(data["rows"]),
+            }
+        )
+    local = [r for r in runs if r["name"].startswith("local-")]
+    local.sort(key=lambda r: r["createdAt"], reverse=True)
+    return [r for r in runs if r not in local] + local
+
+
 CLIENT = None
 BENCH_GATE = threading.Lock()
 WORKBENCH = Workbench(gate=BENCH_GATE)
@@ -89,8 +123,8 @@ def run_job(options):
         result = run(
             options["sizes"], options["repeats"], options["variants"], progress=progress
         )
-        save(result, ROOT / "results" / "latest.json")
-        save(result, ROOT / "results" / ("local-" + result["run_id"] + ".json"))
+        # Dashboard runs are kept next to the reference instead of replacing it.
+        save(result, RESULTS / ("local-" + result["run_id"] + ".json"))
         with JOB_LOCK:
             JOB.update(status="completed", run_id=result["run_id"])
     except Exception as exc:
@@ -164,10 +198,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
             if path == "/api/models" and method == "GET":
                 return self.send_json(models.describe())
+            if path == "/api/runs" and method == "GET":
+                return self.send_json(result_runs())
             if path == "/api/results" and method == "GET":
-                target = ROOT / "results" / "latest.json"
+                # Without ?run= the reference is shown, or the last CLI run if absent.
+                runs = [r["name"] for r in result_runs()]
+                name = parse_qs(parsed.query).get("run", runs[:1] or [""])[0]
+                if name not in runs:
+                    return self.send_json(None)
                 return self.send_json(
-                    json.loads(target.read_text()) if target.exists() else None
+                    json.loads((RESULTS / (name + ".json")).read_text())
                 )
             if path == "/api/benchmark" and method in ("GET", "POST"):
                 return self.handle_benchmark(method, payload)
@@ -256,12 +296,12 @@ class Handler(BaseHTTPRequestHandler):
             with JOB_LOCK:
                 snapshot = deepcopy(JOB)
             return self.send_json(snapshot)
-        sizes = payload.get("sizes", [100, 1000, 100000])
+        sizes = payload.get("sizes", [100, 1000, 10000, 100000])
         repeats = payload.get("repeats", 3)
         variants = payload.get("variants", list(VARIANTS))
         if (
             not isinstance(sizes, list)
-            or not 1 <= len(sizes) <= 3
+            or not 1 <= len(sizes) <= 4
             or any(type(n) is not int or not 10 <= n <= 100000 for n in sizes)
             or type(repeats) is not int
             or not 1 <= repeats <= 5
@@ -339,8 +379,9 @@ class Handler(BaseHTTPRequestHandler):
             target = (ROOT / "web" / path.lstrip("/")).resolve()
             if not target.is_relative_to(ROOT / "web"):
                 return False
-        if path in ("/results/latest.json", "/results/latest.csv"):
-            target = ROOT / path.lstrip("/")
+        name = re.fullmatch(r"/results/(.+)\.(json|csv)", path)
+        if name and RUN_NAME.fullmatch(name[1]):
+            target = RESULTS / path.removeprefix("/results/")
         if not target.is_file():
             return False
         body = target.read_bytes()

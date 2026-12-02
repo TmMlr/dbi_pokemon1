@@ -40,102 +40,9 @@
   margin: 20px 0;
   overflow-wrap: anywhere;
 }
-.editor-panel,
 .history-panel,
 .job-panel {
   margin: 28px 0;
-}
-.editor-options {
-  display: flex;
-  align-items: flex-end;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin: 15px 0;
-}
-.editor-options label {
-  margin: 0;
-}
-.editor-options .check {
-  margin-bottom: 13px;
-  font-size: 0.875rem;
-}
-.editor-options select {
-  display: block;
-  margin-top: 8px;
-}
-.code-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-}
-.code-grid label {
-  font-size: 0.875rem;
-  margin: 10px 0;
-}
-.code-grid .button {
-  font-size: 0.75rem;
-  padding: 8px;
-}
-.code-grid .panel-head {
-  min-height: 55px;
-}
-.code-grid textarea {
-  width: 100%;
-  resize: vertical;
-  min-height: 230px;
-  background: #1d2125;
-  color: #d4e4cb;
-  border: 1px solid #43573c;
-  border-radius: 8px;
-  padding: 18px;
-  font:
-    0.875rem/1.6 ui-monospace,
-    monospace;
-  tab-size: 2;
-}
-.presets {
-  margin: 36px 0;
-}
-.query-card {
-  margin-top: 16px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fcfcfa;
-  padding: 20px;
-}
-.query-card summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  list-style: none;
-  font-size: 1rem;
-  font-weight: 600;
-}
-.query-card summary:before {
-  content: "+";
-  color: var(--orange);
-  font-size: 1.2rem;
-}
-.query-card[open] summary:before {
-  content: "−";
-}
-.query-card .actions {
-  margin-top: 18px;
-}
-.query-card .code-grid {
-  margin-top: 18px;
-}
-.query-card pre {
-  min-height: 110px;
-  margin: 8px 0;
-  font-size: 0.8rem;
-}
-.query-card .kind {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 400;
 }
 .job-operation {
   padding: 18px 0;
@@ -242,10 +149,6 @@ hr {
 .history-panel td {
   font-size: 0.85rem;
 }
-.result-note {
-  font-size: 0.875rem;
-  line-height: 1.7;
-}
 #lab-history button {
   white-space: nowrap;
 }
@@ -278,16 +181,6 @@ hr {
     grid-template-columns: 1fr 1fr;
     gap: 0 20px;
   }
-  .code-grid {
-    grid-template-columns: 1fr;
-  }
-  .code-grid textarea {
-    min-height: 200px;
-  }
-  .code-grid .panel-head {
-    justify-content: flex-start;
-    gap: 15px;
-  }
 }
 @media (max-width: 650px) {
   .lab-controls {
@@ -295,14 +188,6 @@ hr {
   }
   .lab-controls #suite-form {
     display: block;
-  }
-  .editor-panel > .panel-head {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .presets > .panel-head {
-    align-items: flex-start;
-    flex-direction: column;
   }
   .lab-bar {
     grid-template-columns: 100px 1fr 80px;
