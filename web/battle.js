@@ -183,6 +183,8 @@ function drain(side, damage) {
 }
 
 async function playHit(entry) {
+  // A fighter that fainted earlier in the turn does not attack.
+  if (entry.skipped) return;
   const other = entry.side === "player" ? "opponent" : "player";
   const slowest = Math.max(entry.ms.player, entry.ms.opponent, 0.001);
   $("#caption").innerHTML =
@@ -210,11 +212,6 @@ async function playHit(entry) {
     }, duration);
   }
   await wait(longest + 150);
-  if (entry.skipped) {
-    $("#caption").textContent = `${entry.attacker} ist kampfunfähig.`;
-    await wait(500);
-    return;
-  }
   $(`#side-${entry.side} .fighter`).classList.add("lunge");
   await shoot(entry);
   $(`#side-${other} .fighter`).classList.add("hurt");
@@ -222,6 +219,11 @@ async function playHit(entry) {
   $("#caption").innerHTML =
     `Faktor ${factor(entry.factor)} · <strong>${entry.damage} Schaden</strong>${entry.fainted ? " · kampfunfähig" : ""}`;
   await wait(900);
+  if (entry.fainted) {
+    $(`#side-${other} .fighter`).classList.add("faint");
+    $("#caption").textContent = `${entry.defender} ist kampfunfähig.`;
+    await wait(1200);
+  }
   for (const runner of ["player", "opponent"]) {
     $(`#side-${runner}`).classList.remove("done");
     $(`#side-${runner} .fighter`).classList.remove("lunge", "hurt");
@@ -297,6 +299,16 @@ async function run(path, data) {
         await playHit(entry);
     $("#caption").textContent = "";
     render(battle);
+    // A fainted fighter's replacement slides in after the turn.
+    if (path === "/api/battle/attack")
+      for (const entry of battle.log.filter(
+        (e) => e.turn === battle.turn && e.enters,
+      )) {
+        $(`#side-${entry.side} .fighter`).classList.add("enter");
+        $("#caption").textContent = `${entry.enters} kommt in den Kampf.`;
+        await wait(900);
+        $("#caption").textContent = "";
+      }
   } catch (error) {
     showError(error);
   } finally {

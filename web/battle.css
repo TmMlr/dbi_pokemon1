@@ -91,6 +91,29 @@
 .fighter.hurt {
   animation: hurt 0.6s;
 }
+.fighter.faint .creature {
+  animation: faint 1s ease-in forwards;
+}
+.fighter.enter .creature {
+  animation: enter 0.6s ease-out;
+}
+@keyframes faint {
+  30% {
+    translate: 0 -8px;
+  }
+  to {
+    translate: 0 40px;
+    opacity: 0;
+    filter: grayscale(1);
+  }
+}
+@keyframes enter {
+  from {
+    translate: 0 30px;
+    opacity: 0;
+    scale: 0.6;
+  }
+}
 @keyframes idle {
   50% {
     translate: 0 -4px;
