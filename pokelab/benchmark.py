@@ -186,7 +186,11 @@ def measure_variant(store, records, expected_hashes, plans):
 
 
 def run(
-    sizes=(100, 1000, 100000), repeats=3, variants=VARIANTS, seed=42, progress=None
+    sizes=(100, 1000, 10000, 100000),
+    repeats=3,
+    variants=VARIANTS,
+    seed=42,
+    progress=None,
 ):
     """Benchmark every variant at every size; return rows, summary, plans and environment."""
     if not sizes or any(type(n) is not int or not 10 <= n <= 100000 for n in sizes):
@@ -338,7 +342,9 @@ def save(result, destination):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--sizes", nargs="+", type=int, default=[100, 1000, 100000])
+    parser.add_argument(
+        "--sizes", nargs="+", type=int, default=[100, 1000, 10000, 100000]
+    )
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument(
         "--variants", nargs="+", choices=VARIANTS, default=list(VARIANTS)
