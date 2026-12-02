@@ -8,6 +8,7 @@ server.py routes /api/battle and /api/battle/attack to handle(); web/battle.js i
 """
 
 import random
+import statistics
 import threading
 import time
 
@@ -20,6 +21,9 @@ SIZE = 1000
 INSERT_BATCH = 10
 TEAM_SIZE = 3
 BASE_DAMAGE = 30
+# A single sub-millisecond timing is mostly noise, so each side runs the
+# operation RUNS times in alternating order and the median counts.
+RUNS = 5
 LOG_LIMIT = 60
 SIDES = ("player", "opponent")
 NAMES = {
@@ -234,9 +238,16 @@ class Battle:
             other = opposite(side)
             target = self.active(other)
             operation = chosen[side]["operation"]
-            ms, rows = {}, {}
-            for runner in (side, other):
-                ms[runner], rows[runner] = self.execute(runner, operation, target["id"])
+            samples, rows = {side: [], other: []}, {}
+            for run in range(RUNS):
+                for runner in (side, other) if run % 2 else (other, side):
+                    elapsed, rows[runner] = self.execute(
+                        runner, operation, target["id"]
+                    )
+                    samples[runner].append(elapsed)
+            ms = {
+                runner: statistics.median(values) for runner, values in samples.items()
+            }
             factor, amount = damage(ms[side], ms[other])
             hits.append(
                 {

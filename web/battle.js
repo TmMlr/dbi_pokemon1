@@ -130,7 +130,7 @@ function renderSide(side, state, battle) {
     `<div class="fighter${lost ? " lost" : ""}">${database(state.variant)}</div>` +
     `<div class="status"><div class="status-top"><strong>${escapeHTML(active.nickname)}</strong><span>Lv. ${active.level}</span></div>` +
     `<div class="status-meta"><span class="fine">${escapeHTML(active.species.name)} · ${sideNames[side]}</span><ol class="team">${team}</ol></div>` +
-    `<div class="hp"><span class="hp-bar"><i style="width:${share(active)}%"></i></span><span>${active.hp}/${active.max_hp} KP</span></div>` +
+    `<div class="hp" data-hp="${active.hp}" data-max="${active.max_hp}"><span class="hp-bar"><i style="width:${share(active)}%"></i></span><span class="hp-text">${active.hp}/${active.max_hp} KP</span></div>` +
     `<div class="side-db"><span class="swatch ${colors[state.variant]}"></span>${escapeHTML(state.name)}<span class="side-ms"></span></div>` +
     dataset() +
     `</div>`;
@@ -140,6 +140,48 @@ const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
 // Plays one hit: both datasets run the operation, each animation lasting in
 // proportion to that side's measured time, then the attacker strikes.
+// A shot in the attack's type colour flies from the attacker's database to
+// the defender's; it is cosmetic, the damage comes from the measurement.
+function shoot(entry) {
+  const other = entry.side === "player" ? "opponent" : "player";
+  const arena = $("#arena").getBoundingClientRect();
+  const centre = (side) => {
+    const box = $(`#side-${side} .creature`).getBoundingClientRect();
+    return [box.x + box.width / 2 - arena.x, box.y + box.height / 2 - arena.y];
+  };
+  const [x1, y1] = centre(entry.side),
+    [x2, y2] = centre(other);
+  const shot = document.createElement("i");
+  shot.className = "shot";
+  shot.style.setProperty("--type", typeColors[entry.type] || "#888");
+  $("#arena").append(shot);
+  return shot
+    .animate(
+      [
+        { transform: `translate(${x1}px, ${y1}px) scale(0.4)` },
+        { transform: `translate(${x2}px, ${y2}px) scale(1.2)` },
+      ],
+      { duration: 450, easing: "ease-in" },
+    )
+    .finished.then(() => shot.remove());
+}
+
+// The defender's HP bar drains by the hit's damage, with a floating number.
+function drain(side, damage) {
+  const hp = $(`#side-${side} .hp`);
+  const left = Math.max(0, Number(hp.dataset.hp) - damage);
+  hp.dataset.hp = left;
+  hp.querySelector(".hp-bar i").style.width =
+    `${(left / Number(hp.dataset.max)) * 100}%`;
+  hp.querySelector(".hp-text").textContent = `${left}/${hp.dataset.max} KP`;
+  hp.classList.toggle("low", left / Number(hp.dataset.max) < 0.25);
+  const number = document.createElement("span");
+  number.className = "damage";
+  number.textContent = `−${damage}`;
+  $(`#side-${side} .fighter`).append(number);
+  number.addEventListener("animationend", () => number.remove());
+}
+
 async function playHit(entry) {
   const other = entry.side === "player" ? "opponent" : "player";
   const slowest = Math.max(entry.ms.player, entry.ms.opponent, 0.001);
@@ -174,10 +216,12 @@ async function playHit(entry) {
     return;
   }
   $(`#side-${entry.side} .fighter`).classList.add("lunge");
+  await shoot(entry);
   $(`#side-${other} .fighter`).classList.add("hurt");
+  drain(other, entry.damage);
   $("#caption").innerHTML =
     `Faktor ${factor(entry.factor)} · <strong>${entry.damage} Schaden</strong>${entry.fainted ? " · kampfunfähig" : ""}`;
-  await wait(700);
+  await wait(900);
   for (const runner of ["player", "opponent"]) {
     $(`#side-${runner}`).classList.remove("done");
     $(`#side-${runner} .fighter`).classList.remove("lunge", "hurt");

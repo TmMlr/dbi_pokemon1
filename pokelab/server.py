@@ -103,7 +103,7 @@ def next_id(store, count=1):
     maximum = store.collection.find_one(sort=[("_id", -1)])
     store.db.counters.update_one(
         {"_id": "capture"},
-        {"$max": {"value": maximum["id"] if maximum else 0}},
+        {"$max": {"value": maximum["_id"] if maximum else 0}},
         upsert=True,
     )
     counter = store.db.counters.find_one_and_update(

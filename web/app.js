@@ -173,22 +173,28 @@ function renderGrowth(operation) {
     R = 30,
     T = 12,
     B = 28;
-  // Sizes grow by factors of 10, so x is logarithmic and spans whole decades.
+  // Total time uses a linear x axis, so linear growth is a straight line.
+  // Per capture, the small sizes matter, so x is logarithmic over whole decades.
   const ns = all.map(([n]) => n);
   const lo = Math.floor(Math.log10(Math.min(...ns))),
     hi = Math.max(Math.ceil(Math.log10(Math.max(...ns))), lo + 1);
   const maxMs = Math.max(...all.map(([, ms]) => ms)) * 1.15;
   const yStep = tick(maxMs);
   const top = yStep * Math.ceil(maxMs / yStep);
-  const x = (n) => L + ((Math.log10(n) - lo) / (hi - lo)) * (W - L - R);
+  const xStep = tick(Math.max(...ns));
+  const right = xStep * Math.ceil(Math.max(...ns) / xStep);
+  const x = (n) =>
+    L + (perItem ? (Math.log10(n) - lo) / (hi - lo) : n / right) * (W - L - R);
   const y = (ms) => T + (1 - ms / top) * (H - T - B);
 
   let svg = "";
   const spread = {};
   for (let v = 0; v <= top + 1e-9; v += yStep)
     svg += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v.toLocaleString("de-AT")} ${perItem ? "µs" : "ms"}</text>`;
-  for (let e = lo; e <= hi; e++) {
-    const n = 10 ** e;
+  const xTicks = perItem
+    ? Array.from({ length: hi - lo + 1 }, (_, e) => 10 ** (lo + e))
+    : Array.from({ length: right / xStep + 1 }, (_, k) => k * xStep);
+  for (const n of xTicks) {
     svg += `<text x="${x(n)}" y="${H - 8}" text-anchor="middle">${n.toLocaleString("de-AT")}</text>`;
   }
   for (const run of allResults)
@@ -200,16 +206,25 @@ function renderGrowth(operation) {
       });
   for (const [n, ms, i] of others)
     svg += `<circle class="other" cx="${x(n)}" cy="${y(ms)}" r="3.5" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}, anderer Lauf: ${format(ms)} ${unit}</title></circle>`;
-  // Vertical bars span the fastest to the slowest repetition.
+  // Vertical bars span the repetitions without outliers: values beyond
+  // 1.5 interquartile ranges from the quartiles (Tukey) are left out.
   for (const r of result?.rows || [])
     if (r.operation === operation) {
-      const i = variants.indexOf(r.variant);
       const key = r.size + r.variant;
-      const ms = scale(r.size, r.ms);
-      spread[key] ??= { n: r.size, i, lo: ms, hi: ms };
-      spread[key].lo = Math.min(spread[key].lo, ms);
-      spread[key].hi = Math.max(spread[key].hi, ms);
+      spread[key] ??= { n: r.size, i: variants.indexOf(r.variant), ms: [] };
+      spread[key].ms.push(scale(r.size, r.ms));
     }
+  for (const entry of Object.values(spread)) {
+    const sorted = entry.ms.sort((a, b) => a - b);
+    const quantile = (q) => sorted[Math.round(q * (sorted.length - 1))];
+    const iqr = quantile(0.75) - quantile(0.25);
+    const kept = sorted.filter(
+      (ms) =>
+        ms >= quantile(0.25) - 1.5 * iqr && ms <= quantile(0.75) + 1.5 * iqr,
+    );
+    entry.lo = kept[0];
+    entry.hi = kept.at(-1);
+  }
   for (const { n, i, lo, hi } of Object.values(spread))
     svg += `<line class="range" x1="${x(n)}" x2="${x(n)}" y1="${y(lo)}" y2="${y(Math.min(hi, top))}" style="--c:var(--${colors[i]})"><title>${names[variants[i]]}: ${format(lo)}–${format(hi)} ${unit}</title></line>`;
   lines.forEach((points, i) => {

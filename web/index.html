@@ -17,7 +17,7 @@
           Ergebnisse</button
         ><button class="nav-item" data-view="models">Datenmodelle</button
         ><button class="nav-item" data-view="collection">Sammlung</button
-        ><a class="nav-item" href="/benchmark">Labor</a
+        ><a class="nav-item" href="/benchmark">k6-Lasttest</a
         ><a class="nav-item" href="/battle">Battle</a>
       </nav>
       <div class="engines">
@@ -99,8 +99,8 @@
               ><input type="checkbox" id="per-item" /> pro Fang</label
             >
             <span class="fine"
-              >Linie: Median · Balken: Min bis Max · gestrichelt: andere
-              Läufe</span
+              >Linie: Median · Balken: Spannweite ohne Ausreißer · gestrichelt:
+              andere Läufe</span
             >
           </div>
           <div class="growth">
@@ -249,7 +249,8 @@
           <div class="panel-head">
             <h2>Abfragen ausprobieren</h2>
             <span class="runner-data"
-              ><span class="fine" id="runner-data">Labor-Testdaten</span
+              ><span class="fine" id="runner-data"
+                >Testdaten des k6-Lasttests</span
               ><button type="button" id="runner-seed">
                 Testdaten laden
               </button></span

@@ -281,8 +281,14 @@ class MongoStore:
         self.referenced = variant == "mongo_referenced"
 
     def has_schema(self):
-        """Tell whether the captures collection exists, so callers can seed it once."""
-        return "captures" in self.db.list_collection_names()
+        """Tell whether the captures collection exists in the current format.
+
+        Documents from before the _id-only format still carry id; such a
+        database counts as missing, so callers seed it again.
+        """
+        return "captures" in self.db.list_collection_names() and not (
+            self.collection.find_one({"id": {"$exists": True}}, {"_id": 1})
+        )
 
     def reset(self):
         """Recreate the collections with this variant's validator or extra index."""

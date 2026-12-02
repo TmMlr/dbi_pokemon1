@@ -177,7 +177,43 @@
   display: block;
   height: 100%;
   background: var(--green);
-  transition: width 0.3s;
+  transition:
+    width 0.6s ease-out,
+    background 0.3s;
+}
+.hp.low .hp-bar i {
+  background: var(--orange);
+}
+.stage {
+  position: relative;
+}
+.shot {
+  position: absolute;
+  top: -9px;
+  left: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--type);
+  box-shadow: 0 0 12px var(--type);
+  pointer-events: none;
+}
+.damage {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  translate: -50% 0;
+  font-weight: 700;
+  font-size: 1.4rem;
+  color: var(--orange);
+  animation: rise 0.9s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes rise {
+  to {
+    translate: -50% -36px;
+    opacity: 0;
+  }
 }
 .team {
   list-style: none;

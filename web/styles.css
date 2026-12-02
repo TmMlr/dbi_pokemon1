@@ -1,16 +1,16 @@
 :root {
-  --ink: #1d2125;
-  --muted: #667079;
-  --paper: #f6f7f8;
-  --surface: #fff;
-  --line: #e2e5e9;
-  --orange: #d9532b;
-  --green: #2f8a57;
-  --sql: #336791;
-  --embedded: #13aa52;
-  --indexed: #0b7a3e;
-  --schema: #7cc59a;
-  --referenced: #b08a2e;
+  --ink: #23211d;
+  --muted: #6d675d;
+  --paper: #f3f0e9;
+  --surface: #fffdf8;
+  --line: #e3ddd1;
+  --orange: #c4472b;
+  --green: #3d7f4f;
+  --sql: #2f5d8a;
+  --embedded: #3f9160;
+  --indexed: #6c58a6;
+  --schema: #c48a24;
+  --referenced: #b0573f;
   --radius: 6px;
   font-family:
     Inter,
@@ -139,7 +139,7 @@ a {
   background: var(--green);
 }
 .status-dot.pending {
-  background: #c5cad0;
+  background: #cfc7b8;
 }
 .status-dot.offline {
   background: var(--orange);
@@ -261,7 +261,7 @@ a:focus-visible {
   white-space: nowrap;
 }
 .button:hover {
-  border-color: #c5cad0;
+  border-color: #cfc7b8;
 }
 .button.primary {
   background: var(--ink);
@@ -368,7 +368,7 @@ tbody tr:last-child > * {
   background: var(--paper);
 }
 .matrix tbody tr.selected {
-  background: #eef3f8;
+  background: #f1ece2;
   box-shadow: inset 3px 0 var(--sql);
 }
 .rules th {
@@ -436,7 +436,7 @@ tbody tr:last-child > * {
 }
 .svg-chart .fit {
   fill: none;
-  stroke: #b9c0c7;
+  stroke: #c4bba9;
   stroke-width: 1.2;
   stroke-dasharray: 4 4;
 }
@@ -713,7 +713,7 @@ progress {
   width: 40%;
 }
 .mini th {
-  background: #eef3f8;
+  background: #f1ece2;
   color: var(--sql);
   font-size: 0.75rem;
 }
@@ -754,7 +754,7 @@ details.source[open] summary {
 pre {
   margin: 0;
   padding: 12px;
-  background: #f3f4f6;
+  background: #f1ece2;
   border-radius: var(--radius);
   overflow: auto;
   max-height: 460px;
