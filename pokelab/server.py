@@ -1,10 +1,11 @@
 """Loopback-only teaching dashboard; not a production multi-user web service.
 
 Routes, dispatched in Handler.dispatch:
-- /, /benchmark, /slides and web/*: static files
+- /, /benchmark, /battle, /slides and web/*: static files
 - /api/captures: CRUD on the demo collection for the dashboard (web/app.js)
 - /api/benchmark: the mandatory benchmark from benchmark.py, run in a thread
 - /api/benchmark/*: the workbench in bench_service.py (web/benchmark.js and k6)
+- /api/battle*: the database battle in battle.py (web/battle.js)
 """
 
 import argparse
@@ -17,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .benchmark import OPERATIONS, ROOT, run, save
 from .domain import SPECIES, MOVES, REGIONS, generate, make_capture
-from . import models
+from . import battle, models
 from .stores import MongoStore, PostgresStore, VARIANTS, mongo_client
 from .bench_service import Workbench, BenchError, safe_json
 from .bench_queries import QUERIES
@@ -141,6 +142,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path.startswith("/api/benchmark/"):
                 return self.handle_workbench(method, path, payload)
+            if path == "/api/battle" or path.startswith("/api/battle/"):
+                return self.send_json(
+                    *battle.handle(method, path, payload, BENCH_GATE, get_client)
+                )
             if path == "/api/health" and method == "GET":
                 try:
                     get_client().admin.command("ping")
@@ -331,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
         mapping = {
             "/": ROOT / "web/index.html",
             "/benchmark": ROOT / "web/benchmark.html",
+            "/battle": ROOT / "web/battle.html",
             "/slides": ROOT / "web/slides.html",
             "/slides.html": ROOT / "web/slides.html",
         }
