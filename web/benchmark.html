@@ -43,7 +43,7 @@
           <h1>Die Datenbank<br /><span>unter der Lupe.</span></h1>
           <p class="lead">
             Eigene Abfragen, reproduzierbare Testdaten und echte
-            k6-Workloads.<br />SQLite, MongoDB Embedded und Referenced im
+            k6-Workloads.<br />PostgreSQL, MongoDB Embedded und Referenced im
             direkten Vergleich.
           </p>
         </div>
@@ -59,7 +59,7 @@
         </div>
         <p class="muted">
           Eigene Benchmark-Daten; getrennt von Sammlung und Pflichtlauf. „Alle
-          drei“ = SQLite, Embedded, Referenced.
+          drei“ = PostgreSQL, Embedded, Referenced.
         </p>
         <div class="table-scroll">
           <table>
@@ -192,8 +192,9 @@
             </button>
           </form>
           <p class="fine">
-            Iterationen werden auf VUs verteilt. Schreibtests laufen auf
-            verworfenen Kopien. Die Suite stellt vorherige Indexe wieder her.
+            Iterationen werden auf VUs verteilt. Schreibtests werden in
+            PostgreSQL zurückgerollt und laufen in MongoDB auf verworfenen
+            Kopien. Die Suite stellt vorherige Indexe wieder her.
           </p>
         </section>
       </div>
@@ -231,8 +232,8 @@
         <div class="code-grid">
           <div>
             <div class="panel-head">
-              <label for="custom-sql">SQLite · SQL</label
-              ><button class="button" data-custom="sqlite" data-action>
+              <label for="custom-sql">PostgreSQL · SQL</label
+              ><button class="button" data-custom="postgres" data-action>
                 SQL ausführen
               </button>
             </div>
@@ -292,9 +293,10 @@
           </div>
         </div>
         <p class="result-note">
-          Standardmäßig werden Änderungen auf isolierten Kopien ausgeführt und
-          verworfen. Bestätigte Rohschreibzugriffe können fachliche Beziehungen
-          verändern; verwende danach den Reset für vergleichbare Fixtures.
+          Standardmäßig werden Änderungen verworfen: PostgreSQL rollt die
+          Transaktion zurück, MongoDB arbeitet auf einer isolierten Kopie.
+          Bestätigte Rohschreibzugriffe können fachliche Beziehungen verändern;
+          verwende danach den Reset für vergleichbare Fixtures.
         </p>
       </section>
       <section class="presets">

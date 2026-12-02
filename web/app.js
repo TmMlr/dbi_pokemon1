@@ -3,14 +3,14 @@
 
 const $ = (selector) => document.querySelector(selector);
 const variants = [
-  "sqlite",
+  "postgres",
   "mongo_embedded",
   "mongo_indexed",
   "mongo_schema",
   "mongo_referenced",
 ];
 const names = {
-  sqlite: "SQLite",
+  postgres: "PostgreSQL",
   mongo_embedded: "MongoDB Embedded",
   mongo_indexed: "MongoDB + Index",
   mongo_schema: "MongoDB + Schema",
@@ -249,7 +249,7 @@ async function loadCollection() {
   } catch (error) {
     if (request === collectionRequest) {
       $("#capture-grid").innerHTML =
-        '<p class="empty">Sammlung nicht erreichbar. Starte MongoDB oder wähle SQLite.</p>';
+        '<p class="empty">Sammlung nicht erreichbar. Starte die Datenbanken mit just db.</p>';
       $("#collection-count").textContent = "Laden fehlgeschlagen";
     }
     throw error;
@@ -367,8 +367,13 @@ async function init() {
   await loadResults();
   await poll();
   const health = await api("/api/health");
-  $("#mongo-status").textContent = health.mongodb;
-  $("#mongo-dot").className =
-    "status-dot" + (health.mongodb === "online" ? "" : " offline");
+  for (const [engine, status] of [
+    ["postgres", health.postgres],
+    ["mongo", health.mongodb],
+  ]) {
+    $(`#${engine}-status`).textContent = status;
+    $(`#${engine}-dot`).className =
+      "status-dot" + (status === "online" ? "" : " offline");
+  }
 }
 guard(init)();

@@ -1,4 +1,3 @@
-PRAGMA foreign_keys = ON;
 CREATE TABLE species (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, type TEXT NOT NULL
 );
@@ -11,9 +10,9 @@ CREATE TABLE captures (
     nickname TEXT NOT NULL CHECK (length(nickname) BETWEEN 1 AND 60),
     level INTEGER NOT NULL CHECK (level BETWEEN 1 AND 100),
     region TEXT NOT NULL CHECK (region IN ('Kanto','Johto','Hoenn','Sinnoh')),
-    shiny INTEGER NOT NULL CHECK (shiny IN (0,1)),
-    favorite INTEGER NOT NULL CHECK (favorite IN (0,1)),
-    reviewed INTEGER NOT NULL CHECK (reviewed IN (0,1)),
+    shiny BOOLEAN NOT NULL,
+    favorite BOOLEAN NOT NULL,
+    reviewed BOOLEAN NOT NULL,
     species_id INTEGER NOT NULL REFERENCES species(id)
 );
 CREATE TABLE capture_moves (

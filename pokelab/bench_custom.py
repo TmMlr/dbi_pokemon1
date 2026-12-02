@@ -2,17 +2,16 @@
 
 Runs the workbench's presets and editor contents. Mongo shell syntax such as
 `db.captures.find({...}).sort({...})` is tokenized, parsed into Python literals and
-mapped to PyMongo calls. SQL runs as written under an SQLite authorizer that only
-permits reads and DML on the project tables.
+mapped to PyMongo calls. SQL runs as written, as one prepared statement under the
+pokelab_editor login role, which only has DML rights on the fixture tables.
 """
 
 import ast
 from datetime import datetime
 import json
 import math
+import os
 import re
-import sqlite3
-from time import monotonic
 
 COLLECTIONS = {"captures", "species", "moves", "capture_moves"}
 READS = {"find", "findOne", "aggregate", "countDocuments", "distinct"}
@@ -197,70 +196,34 @@ def consume(cursor, preview_limit=25):
     return {"rows": count, "preview": preview, "modified": None}
 
 
-def execute_sql(store, source, preview_limit=25):
-    """Run one SQL statement in its own transaction under a restrictive authorizer."""
+def editor_connection(schema):
+    """Log in as pokelab_editor, which may only read and write the fixture tables."""
+    import psycopg
+    from psycopg.rows import dict_row
+
+    return psycopg.connect(
+        os.getenv(
+            "POSTGRES_EDITOR_URI",
+            "postgresql://pokelab_editor:pokelab_editor@127.0.0.1:5432/pokelab",
+        ),
+        row_factory=dict_row,
+        options=f"-c search_path={schema} -c statement_timeout=120s",
+        connect_timeout=4,
+    )
+
+
+def execute_sql(connection, source, commit, preview_limit=25):
+    """Run one SQL statement in a transaction that is rolled back unless commit is set."""
     if not isinstance(source, str) or not 1 <= len(source.strip()) <= 20000:
         raise ValueError("SQL: 1–20.000 Zeichen erforderlich.")
-    connection = store.connection
-    allowed = {
-        sqlite3.SQLITE_SELECT,
-        sqlite3.SQLITE_READ,
-        sqlite3.SQLITE_INSERT,
-        sqlite3.SQLITE_UPDATE,
-        sqlite3.SQLITE_DELETE,
-        sqlite3.SQLITE_FUNCTION,
-        sqlite3.SQLITE_RECURSIVE,
-    }
-
-    def authorize(action, first, second, database, trigger):
-        if action not in allowed or database not in (None, "main"):
-            return sqlite3.SQLITE_DENY
-        if (
-            action
-            in (
-                sqlite3.SQLITE_READ,
-                sqlite3.SQLITE_INSERT,
-                sqlite3.SQLITE_UPDATE,
-                sqlite3.SQLITE_DELETE,
-            )
-            and first not in COLLECTIONS
-        ):
-            return sqlite3.SQLITE_DENY
-        if action == sqlite3.SQLITE_FUNCTION and (second or "").lower() in (
-            "load_extension",
-            "readfile",
-            "writefile",
-        ):
-            return sqlite3.SQLITE_DENY
-        return sqlite3.SQLITE_OK
-
-    # The progress handler aborts statements that run longer than two minutes.
-    deadline = monotonic() + 120
-    connection.execute("BEGIN")
-    connection.set_authorizer(authorize)
-    connection.set_progress_handler(lambda: int(monotonic() > deadline), 10000)
-    try:
-        cursor = connection.execute(source)
-        result = (
-            consume(cursor, preview_limit)
-            if cursor.description
-            else {
-                "rows": max(0, cursor.rowcount),
-                "preview": [],
-                "modified": max(0, cursor.rowcount),
-            }
-        )
-        # COMMIT and ROLLBACK are authorized statements too, so lift the authorizer first.
-        connection.set_authorizer(None)
-        connection.commit()
-        return result
-    except Exception:
-        connection.set_authorizer(None)
-        connection.rollback()
-        raise
-    finally:
-        connection.set_authorizer(None)
-        connection.set_progress_handler(None, 0)
+    # PREPARE accepts only SELECT, INSERT, UPDATE, DELETE, MERGE and VALUES, so no
+    # COMMIT, SET or DDL; prepare=True makes the server reject a second statement.
+    with connection.transaction(force_rollback=not commit):
+        connection.execute("PREPARE editor_statement AS " + source, prepare=True)
+        cursor = connection.execute("EXECUTE editor_statement")
+        if cursor.description:
+            return consume(cursor, preview_limit)
+        return {"rows": cursor.rowcount, "preview": [], "modified": cursor.rowcount}
 
 
 def execute_mongo(store, query, preview_limit=25):

@@ -1,7 +1,7 @@
 { pkgs ? import <nixpkgs> { } }:
 pkgs.mkShell {
   packages = [
-    (pkgs.python3.withPackages (ps: [ ps.pymongo ps.playwright ]))
+    (pkgs.python3.withPackages (ps: [ ps.psycopg ps.pymongo ps.playwright ]))
     pkgs.chromium
     pkgs.just
     pkgs.k6

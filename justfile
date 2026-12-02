@@ -1,9 +1,9 @@
 compose := "podman compose"
-mongo_tests := "RUN_MONGO_TESTS=1 RUN_HTTP_TESTS=1 RUN_K6_TESTS=1"
+db_tests := "RUN_POSTGRES_TESTS=1 RUN_MONGO_TESTS=1 RUN_HTTP_TESTS=1 RUN_K6_TESTS=1"
 
-# Start MongoDB and wait until it accepts connections
+# Start MongoDB and PostgreSQL and wait until they accept connections
 db:
-    {{ compose }} up -d --wait mongo
+    {{ compose }} up -d --wait mongo postgres
 
 # Start InfluxDB and Grafana (http://127.0.0.1:3001) for live k6 metrics
 monitoring:
@@ -17,13 +17,13 @@ down:
 serve:
     BENCHMARK_INFLUX_URL=http://127.0.0.1:8086/pokelab_benchmarks GRAFANA_URL=http://127.0.0.1:3001/d/pokelab-benchmarks python -m pokelab.server
 
-# Run the tests that need neither MongoDB nor a server
+# Run the tests that need neither databases nor a server
 test:
     python -m unittest discover -s tests
 
 # Run all tests; needs `just db` and `just serve`
 test-all:
-    {{ mongo_tests }} python -m unittest discover -s tests
+    {{ db_tests }} python -m unittest discover -s tests
 
 # Quick benchmark of all variants with 100 captures
 bench:

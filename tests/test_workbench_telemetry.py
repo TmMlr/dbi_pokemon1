@@ -63,7 +63,7 @@ class TelemetryTests(unittest.TestCase):
                     **os.environ,
                     "BASE_URL": base,
                     "BENCHMARK_TOKEN": "transport-test",
-                    "DATABASES": "sqlite",
+                    "DATABASES": "postgres",
                     "OPERATIONS": "find_all",
                     "ITERATIONS": "10",
                     "VUS": "1",

@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .benchmark import OPERATIONS, ROOT, run, save
 from .domain import SPECIES, MOVES, REGIONS, generate, make_capture
-from .stores import MongoStore, SQLiteStore, VARIANTS, mongo_client
+from .stores import MongoStore, PostgresStore, VARIANTS, mongo_client
 from .bench_service import Workbench, BenchError, safe_json
 from .bench_queries import QUERIES
 
@@ -27,7 +27,6 @@ DEMO_LOCK = threading.RLock()
 JOB_LOCK = threading.Lock()
 JOB = {"status": "idle"}
 CLIENT = None
-RUNTIME = ROOT / ".runtime"
 BENCH_GATE = threading.Lock()
 WORKBENCH = Workbench(gate=BENCH_GATE)
 
@@ -43,9 +42,8 @@ def demo_store(variant):
     """Open the dashboard's store for a variant, seeding 24 captures on first use."""
     if variant not in VARIANTS:
         raise ValueError("Unbekannte Variante.")
-    if variant == "sqlite":
-        RUNTIME.mkdir(exist_ok=True)
-        store = SQLiteStore(RUNTIME / "demo.sqlite")
+    if variant == "postgres":
+        store = PostgresStore("pokelab_demo")
     else:
         store = MongoStore(get_client(), "pokelab_demo_" + variant, variant)
     if not store.has_schema():
@@ -56,11 +54,11 @@ def demo_store(variant):
 
 def next_id(store, count=1):
     """Reserve count consecutive capture IDs and return the first."""
-    if store.name == "sqlite":
+    if store.name == "postgres":
         # All dashboard mutations run under DEMO_LOCK.
         return store.connection.execute(
-            "SELECT COALESCE(MAX(id),0)+1 FROM captures"
-        ).fetchone()[0]
+            "SELECT COALESCE(MAX(id),0)+1 AS id FROM captures"
+        ).fetchone()["id"]
     from pymongo import ReturnDocument
 
     # A counter document hands out IDs atomically; $max first catches up with
@@ -148,7 +146,12 @@ class Handler(BaseHTTPRequestHandler):
                     mongo = "online"
                 except Exception:
                     mongo = "offline"
-                return self.send_json({"sqlite": "online", "mongodb": mongo})
+                try:
+                    PostgresStore("pokelab_demo").close()
+                    postgres = "online"
+                except Exception:
+                    postgres = "offline"
+                return self.send_json({"postgres": postgres, "mongodb": mongo})
             if path == "/api/catalog" and method == "GET":
                 return self.send_json(
                     {

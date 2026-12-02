@@ -3,14 +3,14 @@
 
 const $ = (selector) => document.querySelector(selector);
 const names = {
-  sqlite: "SQLite",
+  postgres: "PostgreSQL",
   mongo_embedded: "MongoDB Embedded",
   mongo_referenced: "MongoDB Referenced",
   mongo_indexed: "MongoDB + Index",
   mongo_schema: "MongoDB + Schema",
 };
 const colors = {
-  sqlite: "sql",
+  postgres: "sql",
   mongo_embedded: "embedded",
   mongo_referenced: "referenced",
   mongo_indexed: "indexed",
@@ -234,7 +234,7 @@ function renderJob(job) {
       )
       .join(
         "",
-      )}</select></label></div><p class="comparison-warning">DB-Zeit enthält Treiber und vollständigen Ergebnisverbrauch. Gesamtzeit enthält zusätzlich Datenkopie, Generierung und Cleanup. HTTP-Laufzeiten stehen in der k6-Zusammenfassung. Schreibkonkurrenz läuft auf separaten Kopien, nicht auf denselben Datensätzen.</p>`;
+      )}</select></label></div><p class="comparison-warning">DB-Zeit enthält Treiber und vollständigen Ergebnisverbrauch. Gesamtzeit enthält zusätzlich Mongo-Datenkopie bzw. Editor-Verbindung, Generierung und Cleanup. HTTP-Laufzeiten stehen in der k6-Zusammenfassung. Mongo-Schreibkonkurrenz läuft auf separaten Kopien; PostgreSQL-Writes sperren dieselben Zeilen und werden zurückgerollt.</p>`;
     for (const phase of phases) {
       html += `<section class="lab-phase"><h3>${phase.indexed ? "Mit" : "Ohne"} Zusatzindex</h3><p class="muted">${phase.completed} / ${phase.expected} Samples · Indexaufbau ${duration(phase.indexOperations.reduce((sum, r) => sum + r.durationMs, 0))} · Planner ${duration(phase.analyzeMs)} · Warm-up ${duration(phase.warmupMs)}</p>`;
       if (phase.results.length) html += comparison(phase) + statsTable(phase);
@@ -260,7 +260,7 @@ function renderQueries() {
     .map(
       (query) =>
         `<details class="query-card"><summary>${escape(query.title)}<span class="kind">${query.kind}</span></summary><div class="code-grid">${[
-          ["SQLite", query.sql],
+          ["PostgreSQL", query.sql],
           ["MongoDB Embedded", query.mongo],
           ["MongoDB Referenced", query.mongoRef || query.mongo],
         ]
@@ -270,7 +270,7 @@ function renderQueries() {
           )
           .join(
             "",
-          )}</div><div class="actions">${["all", "sqlite", "mongo_embedded", "mongo_referenced"].map((target) => `<button class="button ${target === "all" ? "primary" : ""}" data-query="${query.id}" data-query-target="${target}" data-action>${target === "all" ? "Alle drei" : names[target]} testen</button>`).join("")}<button class="button" data-load="${query.id}">In Editoren laden</button></div></details>`,
+          )}</div><div class="actions">${["all", "postgres", "mongo_embedded", "mongo_referenced"].map((target) => `<button class="button ${target === "all" ? "primary" : ""}" data-query="${query.id}" data-query-target="${target}" data-action>${target === "all" ? "Alle drei" : names[target]} testen</button>`).join("")}<button class="button" data-load="${query.id}">In Editoren laden</button></div></details>`,
     )
     .join("");
   $("#custom-preset").innerHTML = catalog
@@ -433,7 +433,7 @@ document
 
 // Ctrl/Cmd+Enter runs the focused editor against its own database.
 for (const [id, target] of [
-  ["sql", "sqlite"],
+  ["sql", "postgres"],
   ["mongo", "mongo_embedded"],
   ["mongoRef", "mongo_referenced"],
 ]) {

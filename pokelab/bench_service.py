@@ -6,6 +6,7 @@ preset, custom editor code or a k6 suite. During a suite, k6 runs
 benchmarks/workload.js, which calls Workbench.sample once per measured operation.
 """
 
+from contextlib import ExitStack
 from copy import deepcopy
 from datetime import datetime, timezone
 import hmac
@@ -14,14 +15,15 @@ import os
 from pathlib import Path
 import secrets
 import shutil
-import sqlite3
 import subprocess
 import tempfile
 import threading
 import time
 import uuid
 
-from .bench_custom import Parser, execute_mongo, execute_sql
+import psycopg
+
+from .bench_custom import Parser, editor_connection, execute_mongo, execute_sql
 from .bench_fixtures import Fixtures, clear, index_enabled, maximum_id, set_index
 from .bench_queries import BY_ID, QUERIES
 from .bench_statistics import sample_statistics
@@ -41,9 +43,9 @@ class BenchError(Exception):
 def targets(target):
     """Expand the UI's database selection into variant names."""
     if target == "all":
-        return ["sqlite", "mongo_embedded", "mongo_referenced"]
+        return ["postgres", "mongo_embedded", "mongo_referenced"]
     if target == "both":
-        return ["sqlite", "mongo_embedded"]
+        return ["postgres", "mongo_embedded"]
     if target not in VARIANTS:
         raise ValueError("Unbekannte Datenbankauswahl.")
     return [target]
@@ -51,18 +53,15 @@ def targets(target):
 
 def editor_key(target):
     """Name the editor, and preset field, that holds the source for a variant."""
-    if target == "sqlite":
+    if target == "postgres":
         return "sql"
     return "mongoRef" if target == "mongo_referenced" else "mongo"
 
 
 def is_duplicate_key_error(target, exc):
     """Tell whether exc is the primary-key violation the duplicate_id preset expects."""
-    if target == "sqlite":
-        return (
-            isinstance(exc, sqlite3.IntegrityError)
-            and getattr(exc, "sqlite_errorname", "") == "SQLITE_CONSTRAINT_PRIMARYKEY"
-        )
+    if target == "postgres":
+        return isinstance(exc, psycopg.errors.UniqueViolation)
     write_errors = (getattr(exc, "details", None) or {}).get("writeErrors", [])
     return getattr(exc, "code", None) == 11000 or any(
         e.get("code") == 11000 for e in write_errors
@@ -116,7 +115,7 @@ def validate_request(data):
             source = request.get(editor_key(target))
             if not isinstance(source, str) or not 1 <= len(source.strip()) <= 20000:
                 raise ValueError(f"Editor für {target}: 1–20.000 Zeichen erforderlich.")
-            if target != "sqlite":
+            if target != "postgres":
                 Parser(source).parse()
     if action == "suite":
         integer("iterations", 5, 1, 100)
@@ -201,8 +200,8 @@ class Workbench:
             "active": active,
             "busy": self.busy,
             "grafanaUrl": os.getenv("GRAFANA_URL", ""),
-            "environment": "Lokal · SQLite + MongoDB · isolierte Benchmark-Daten",
-            "writeIsolation": "discarded-copy",
+            "environment": "Lokal · PostgreSQL + MongoDB · isolierte Benchmark-Daten",
+            "writeIsolation": "postgres-rollback-mongo-copy",
             "maxPreview": 25,
         }
 
@@ -232,7 +231,7 @@ class Workbench:
             "result": {
                 "request": request,
                 "operations": [],
-                "writeIsolation": "discarded-copy",
+                "writeIsolation": "postgres-rollback-mongo-copy",
             },
         }
         with self.lock:
@@ -267,7 +266,7 @@ class Workbench:
                 # Only expose bounded messages; never expose credentials or connection strings.
                 message = (
                     str(exc)[:1000]
-                    if isinstance(exc, (ValueError, BenchError, sqlite3.Error))
+                    if isinstance(exc, (ValueError, BenchError, psycopg.Error))
                     else type(exc).__name__ + ": siehe Serverprotokoll."
                 )
                 job.update(status="failed", error=message, progress="Fehlgeschlagen")
@@ -342,7 +341,8 @@ class Workbench:
         """Run one preset or editor query on one target and time its phases.
 
         databaseMs covers only the database call; totalMs also includes generation,
-        copying the fixtures (preparation) and dropping the copy again (cleanup).
+        copying Mongo fixtures or connecting the SQL editor (preparation) and dropping
+        the copy or closing the connection again (cleanup).
         """
         request = request or {}
         began = time.perf_counter_ns()
@@ -356,7 +356,7 @@ class Workbench:
             source = (
                 preset.get(key, preset.get("mongo")) if preset else request.get(key)
             )
-            if target != "sqlite":
+            if target != "postgres":
                 parsed = Parser(source).parse()
         # Arbitrary SQL is always isolated unless explicitly committed; CTEs can write.
         write = (
@@ -365,14 +365,20 @@ class Workbench:
             or (
                 preset["kind"] == "write"
                 if preset
-                else target == "sqlite" or parsed["write"]
+                else target == "postgres" or parsed["write"]
             )
         )
-        # Writes run on a disposable copy unless the user confirmed keeping them.
+        # Unconfirmed writes are discarded: PostgreSQL rolls them back, Mongo runs them
+        # on a disposable copy.
         isolated = (write and not commit) or constraint
-        context = self.fixtures.copy(target) if isolated else self.fixtures.open(target)
+        postgres = target == "postgres"
+        context = (
+            self.fixtures.copy(target)
+            if isolated and not postgres
+            else self.fixtures.open(target)
+        )
         batch, generation_ms = None, 0
-        with context as store:
+        with context as store, ExitStack() as stack:
             if insert:
                 start_generation = time.perf_counter_ns()
                 batch = generate(
@@ -381,6 +387,12 @@ class Workbench:
                     maximum_id(store) + 1,
                 )
                 generation_ms = milliseconds(start_generation)
+            if postgres and insert:
+                stack.enter_context(
+                    store.connection.transaction(force_rollback=isolated)
+                )
+            elif postgres:
+                editor = stack.enter_context(editor_connection(store.schema))
             preparation_ms = milliseconds(began) - generation_ms
             indexed = index_enabled(store)
             before_count = store.count() if insert else None
@@ -389,8 +401,8 @@ class Workbench:
                 if insert:
                     rows = store.insert(batch)
                     result = {"rows": rows, "preview": [], "modified": rows}
-                elif target == "sqlite":
-                    result = execute_sql(store, source, preview_limit)
+                elif postgres:
+                    result = execute_sql(editor, source, not isolated, preview_limit)
                 else:
                     import pymongo
 
@@ -404,9 +416,7 @@ class Workbench:
                     "modified": 0,
                     "preview": [],
                     "expectedError": {
-                        "code": getattr(exc, "sqlite_errorname", None)
-                        if target == "sqlite"
-                        else 11000,
+                        "code": exc.sqlstate if postgres else 11000,
                         "message": "Doppelte Primärschlüssel wurden von der Datenbank abgelehnt.",
                     },
                 }
@@ -500,9 +510,9 @@ class Workbench:
                         }
                     )
         start = time.perf_counter_ns()
-        if "sqlite" in selected:
-            with self.fixtures.open("sqlite") as store:
-                store.connection.execute("ANALYZE")
+        if "postgres" in selected:
+            with self.fixtures.open("postgres") as store:
+                store.connection.execute("ANALYZE captures,species,moves,capture_moves")
         with self.lock:
             phase["analyzeMs"] = milliseconds(start)
         self.progress(job, f"Index {'an' if indexed else 'aus'}: Warm-up")

@@ -52,7 +52,7 @@ QUERIES = [
         "id": "find_related",
         "title": "Find · Spezies und Attackenanzahl",
         "kind": "read",
-        "sql": "SELECT c.id,c.nickname,s.name AS species_name,COUNT(cm.move_id) AS move_count FROM captures c JOIN species s ON c.species_id=s.id LEFT JOIN capture_moves cm ON cm.capture_id=c.id GROUP BY c.id ORDER BY c.id;",
+        "sql": "SELECT c.id,c.nickname,s.name AS species_name,COUNT(cm.move_id) AS move_count FROM captures c JOIN species s ON c.species_id=s.id LEFT JOIN capture_moves cm ON cm.capture_id=c.id GROUP BY c.id,s.name ORDER BY c.id;",
         "mongo": expression(
             "aggregate",
             [
@@ -117,14 +117,14 @@ QUERIES = [
         "id": "update_filter",
         "title": "Update · mit Filter",
         "kind": "write",
-        "sql": "UPDATE captures SET favorite=1" + WHERE + ";",
+        "sql": "UPDATE captures SET favorite=true" + WHERE + ";",
         "mongo": expression("updateMany", FILTER, {"$set": {"favorite": True}}),
     },
     {
         "id": "update_all",
         "title": "Update · ohne Filter",
         "kind": "write",
-        "sql": "UPDATE captures SET reviewed=1;",
+        "sql": "UPDATE captures SET reviewed=true;",
         "mongo": expression("updateMany", {}, {"$set": {"reviewed": True}}),
     },
     {

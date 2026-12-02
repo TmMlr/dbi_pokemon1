@@ -17,7 +17,8 @@ from pokelab.benchmark import fingerprint
 
 
 @unittest.skipUnless(
-    os.getenv("RUN_K6_TESTS") == "1", "Set RUN_K6_TESTS=1; requires MongoDB and k6"
+    os.getenv("RUN_K6_TESTS") == "1",
+    "Set RUN_K6_TESTS=1; requires PostgreSQL, MongoDB and k6",
 )
 class K6HTTPTests(unittest.TestCase):
     def setUp(self):
@@ -40,7 +41,7 @@ class K6HTTPTests(unittest.TestCase):
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         self.thread.start()
         self.base = "http://127.0.0.1:" + str(self.httpd.server_port)
-        self.selected = ["sqlite", "mongo_embedded", "mongo_referenced"]
+        self.selected = ["postgres", "mongo_embedded", "mongo_referenced"]
 
     def tearDown(self):
         deadline = time.monotonic() + 180
@@ -49,11 +50,7 @@ class K6HTTPTests(unittest.TestCase):
         self.httpd.shutdown()
         self.httpd.server_close()
         self.thread.join()
-        client = self.workbench.fixtures.client
-        if client:
-            for name in client.list_database_names():
-                if name.startswith(self.workbench.fixtures.namespace + "_"):
-                    client.drop_database(name)
+        self.workbench.fixtures.drop()
         self.workbench.fixtures.close()
         self.module.WORKBENCH, self.module.BENCH_GATE = self.original
         self.temp.cleanup()
@@ -114,19 +111,19 @@ class K6HTTPTests(unittest.TestCase):
             self.assertEqual(
                 self.api(
                     "/api/benchmark/jobs",
-                    {"action": "query", "target": "sqlite", "queryId": "find_all"},
+                    {"action": "query", "target": "postgres", "queryId": "find_all"},
                 )[0],
                 409,
             )
             self.assertEqual(
                 self.api(
                     "/api/benchmark",
-                    {"sizes": [100], "repeats": 1, "variants": ["sqlite"]},
+                    {"sizes": [100], "repeats": 1, "variants": ["postgres"]},
                 )[0],
                 409,
             )
             self.assertEqual(
-                self.api("/api/captures?variant=sqlite", {"nickname": "Blocked"})[0],
+                self.api("/api/captures?variant=postgres", {"nickname": "Blocked"})[0],
                 409,
             )
             self.assertEqual(self.api("/api/benchmark/sample", {})[0], 403)

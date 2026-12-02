@@ -1,13 +1,13 @@
 """Storage adapters for the five benchmark variants.
 
-SQLiteStore and MongoStore expose the same methods and return the same frontend DTO:
+PostgresStore and MongoStore expose the same methods and return the same frontend DTO:
 a capture with nested species and moves. benchmark.py times these methods, server.py
 uses them for the dashboard CRUD and bench_fixtures.py for the workbench fixtures.
 The workbench's native editor queries live in bench_queries.py instead.
 """
 
+import os
 from pathlib import Path
-import sqlite3
 
 from .domain import SPECIES, MOVES, REGIONS
 
@@ -28,10 +28,10 @@ SPECIES_LOOKUP = [
     },
     {"$unwind": "$species"},
 ]
-# sqlite is relational; the Mongo variants embed species and moves, except
+# postgres is relational; the Mongo variants embed species and moves, except
 # mongo_referenced, which stores IDs and joins them back with $lookup.
 VARIANTS = (
-    "sqlite",
+    "postgres",
     "mongo_embedded",
     "mongo_indexed",
     "mongo_schema",
@@ -77,65 +77,81 @@ def embedded_schema():
     )
 
 
-class SQLiteStore:
-    """Normalized schema from schema.sql, running in-process with full durability."""
+class PostgresStore:
+    """Normalized schema from schema.sql in its own Postgres schema; every write is one transaction."""
 
-    name = "sqlite"
+    name = "postgres"
 
-    def __init__(self, path):
-        self.connection = sqlite3.connect(path)
-        self.connection.row_factory = sqlite3.Row
-        # WAL with synchronous=FULL fsyncs every commit, matching Mongo's j=true.
-        self.connection.execute("PRAGMA foreign_keys=ON")
-        self.connection.execute("PRAGMA journal_mode=WAL")
-        self.connection.execute("PRAGMA synchronous=FULL")
+    def __init__(self, schema, uri=None):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        self.schema = schema
+        # Every unqualified table name resolves to this store's schema.
+        self.connection = psycopg.connect(
+            uri or postgres_uri(),
+            autocommit=True,
+            row_factory=dict_row,
+            options="-c search_path=" + schema,
+            connect_timeout=4,
+        )
 
     def has_schema(self):
         """Tell whether the captures table exists, so callers can seed it once."""
-        return bool(
-            self.connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE name='captures'"
-            ).fetchone()
-        )
+        return self.connection.execute(
+            "SELECT to_regclass('captures') IS NOT NULL AS present"
+        ).fetchone()["present"]
 
     def reset(self):
-        self.connection.executescript("""
-            DROP TABLE IF EXISTS capture_moves; DROP TABLE IF EXISTS captures;
-            DROP TABLE IF EXISTS moves; DROP TABLE IF EXISTS species;
-        """)
-        self.connection.executescript(
-            Path(__file__).with_name("schema.sql").read_text()
+        from psycopg import sql
+
+        with self.connection.transaction():
+            self.drop()
+            self.connection.execute(
+                sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(self.schema))
+            )
+            self.connection.execute(Path(__file__).with_name("schema.sql").read_text())
+
+    def drop(self):
+        """Remove this store's schema with all its tables."""
+        from psycopg import sql
+
+        self.connection.execute(
+            sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(
+                sql.Identifier(self.schema)
+            )
         )
 
     def insert(self, records):
         # All mapping, catalog writes, relationship writes and commit are timed.
-        with self.connection:
-            self.connection.executemany(
-                "INSERT OR IGNORE INTO species VALUES (:id,:name,:type)", SPECIES
+        # COPY is PostgreSQL's bulk path, the counterpart to Mongo's insert_many.
+        with self.connection.transaction(), self.connection.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO species VALUES (%(id)s,%(name)s,%(type)s) ON CONFLICT DO NOTHING",
+                SPECIES,
             )
-            self.connection.executemany(
-                "INSERT OR IGNORE INTO moves VALUES (:id,:name,:power)", MOVES
+            cursor.executemany(
+                "INSERT INTO moves VALUES (%(id)s,%(name)s,%(power)s) ON CONFLICT DO NOTHING",
+                MOVES,
             )
-            self.connection.executemany(
-                "INSERT INTO captures VALUES (?,?,?,?,?,?,?,?)",
-                [
-                    (
-                        r["id"],
-                        r["nickname"],
-                        r["level"],
-                        r["region"],
-                        r["shiny"],
-                        r["favorite"],
-                        r["reviewed"],
-                        r["species"]["id"],
+            with cursor.copy("COPY captures FROM STDIN") as copy:
+                for r in records:
+                    copy.write_row(
+                        (
+                            r["id"],
+                            r["nickname"],
+                            r["level"],
+                            r["region"],
+                            r["shiny"],
+                            r["favorite"],
+                            r["reviewed"],
+                            r["species"]["id"],
+                        )
                     )
-                    for r in records
-                ],
-            )
-            self.connection.executemany(
-                "INSERT INTO capture_moves VALUES (?,?)",
-                [(r["id"], move["id"]) for r in records for move in r["moves"]],
-            )
+            with cursor.copy("COPY capture_moves FROM STDIN") as copy:
+                for r in records:
+                    for move in r["moves"]:
+                        copy.write_row((r["id"], move["id"]))
         return len(records)
 
     def find(
@@ -145,40 +161,33 @@ class SQLiteStore:
         if filtered:
             clauses.append(SQL_FILTER)
         if identifier is not None:
-            clauses.append("c.id=?")
+            clauses.append("c.id=%s")
             params.append(identifier)
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         order = " ORDER BY c.level DESC,c.id ASC" if sort else ""
-        end = " LIMIT ?" if limit is not None else ""
+        end = " LIMIT %s" if limit is not None else ""
         if limit is not None:
             params.append(limit)
         if projection:
-            return [
-                dict(row)
-                for row in self.connection.execute(
-                    "SELECT c.id,c.nickname,c.level,c.region FROM captures c"
-                    + where
-                    + order
-                    + end,
-                    params,
-                )
-            ]
+            return self.connection.execute(
+                "SELECT c.id,c.nickname,c.level,c.region FROM captures c"
+                + where
+                + order
+                + end,
+                params,
+            ).fetchall()
         rows = self.connection.execute(
             "SELECT c.*,s.name species_name,s.type species_type FROM captures c "
             "JOIN species s ON c.species_id=s.id" + where + order + end,
             params,
         ).fetchall()
         records = {}
-        for row in rows:
-            r = dict(row)
-            species_id = r.pop("species_id")
+        for r in rows:
             r["species"] = {
-                "id": species_id,
+                "id": r.pop("species_id"),
                 "name": r.pop("species_name"),
                 "type": r.pop("species_type"),
             }
-            for key in ("shiny", "favorite", "reviewed"):
-                r[key] = bool(r[key])
             r["moves"] = []
             records[r["id"]] = r
         # Reuse the same selected-ID subquery; no N+1 or variable-limit issue.
@@ -191,30 +200,28 @@ class SQLiteStore:
             + ") "
             "ORDER BY cm.capture_id,m.id"
         )
-        for row in self.connection.execute(query, params):
-            move = dict(row)
+        for move in self.connection.execute(query, params):
             records[move.pop("capture_id")]["moves"].append(move)
         return list(records.values())
 
     def update(self, filtered):
         field = "favorite" if filtered else "reviewed"
         where = " WHERE " + SQL_FILTER if filtered else ""
-        with self.connection:
-            return self.connection.execute(
-                f"UPDATE captures SET {field}=1" + where
-            ).rowcount
+        return self.connection.execute(
+            f"UPDATE captures SET {field}=true" + where
+        ).rowcount
 
     def delete(self):
-        with self.connection:
-            return self.connection.execute(
-                "DELETE FROM captures WHERE " + SQL_FILTER
-            ).rowcount
+        # ON DELETE CASCADE removes the move links in the same statement.
+        return self.connection.execute(
+            "DELETE FROM captures WHERE " + SQL_FILTER
+        ).rowcount
 
     def replace(self, record):
         """Overwrite one capture and its move links; favorite/reviewed stay unchanged."""
-        with self.connection:
-            self.connection.execute(
-                "UPDATE captures SET nickname=?,level=?,region=?,shiny=?,species_id=? WHERE id=?",
+        with self.connection.transaction(), self.connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE captures SET nickname=%s,level=%s,region=%s,shiny=%s,species_id=%s WHERE id=%s",
                 (
                     record["nickname"],
                     record["level"],
@@ -224,39 +231,35 @@ class SQLiteStore:
                     record["id"],
                 ),
             )
-            self.connection.execute(
-                "DELETE FROM capture_moves WHERE capture_id=?", (record["id"],)
+            cursor.execute(
+                "DELETE FROM capture_moves WHERE capture_id=%s", (record["id"],)
             )
-            self.connection.executemany(
-                "INSERT INTO capture_moves VALUES (?,?)",
+            cursor.executemany(
+                "INSERT INTO capture_moves VALUES (%s,%s)",
                 [(record["id"], m["id"]) for m in record["moves"]],
             )
 
     def delete_one(self, identifier):
-        with self.connection:
-            self.connection.execute("DELETE FROM captures WHERE id=?", (identifier,))
+        self.connection.execute("DELETE FROM captures WHERE id=%s", (identifier,))
 
     def aggregate(self):
-        return [
-            dict(r)
-            for r in self.connection.execute(
-                "SELECT s.type,COUNT(*) count,SUM(c.level) level_sum FROM captures c "
-                "JOIN species s ON c.species_id=s.id GROUP BY s.type ORDER BY s.type"
-            )
-        ]
+        # COLLATE "C" sorts by code point, like Python and MongoDB.
+        return self.connection.execute(
+            "SELECT s.type,COUNT(*) count,SUM(c.level) level_sum FROM captures c "
+            'JOIN species s ON c.species_id=s.id GROUP BY s.type ORDER BY s.type COLLATE "C"'
+        ).fetchall()
 
     def count(self):
-        return self.connection.execute("SELECT COUNT(*) FROM captures").fetchone()[0]
+        return self.connection.execute(
+            "SELECT COUNT(*) AS count FROM captures"
+        ).fetchone()["count"]
 
     def explain(self):
-        """Return the query plan of the sorted, filtered read, recorded per benchmark size."""
-        return [
-            dict(r)
-            for r in self.connection.execute(
-                "EXPLAIN QUERY PLAN SELECT id,nickname,level,region FROM captures "
-                "WHERE " + SQL_FILTER + " ORDER BY level DESC,id ASC"
-            )
-        ]
+        """Return the executed plan of the sorted, filtered read, recorded per benchmark size."""
+        return self.connection.execute(
+            "EXPLAIN (ANALYZE, FORMAT JSON) SELECT id,nickname,level,region FROM captures "
+            "WHERE " + SQL_FILTER + " ORDER BY level DESC,id ASC"
+        ).fetchone()["QUERY PLAN"]
 
     def close(self):
         self.connection.close()
@@ -421,9 +424,15 @@ class MongoStore:
         pass  # The caller owns the shared client.
 
 
+def postgres_uri():
+    """Return POSTGRES_URI, defaulting to the compose service."""
+    return os.getenv(
+        "POSTGRES_URI", "postgresql://pokelab:pokelab@127.0.0.1:5432/pokelab"
+    )
+
+
 def mongo_client(uri=None):
     """Connect to MONGO_URI and fail within seconds if MongoDB is not running."""
-    import os
     from pymongo import MongoClient
 
     client = MongoClient(

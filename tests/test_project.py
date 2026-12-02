@@ -1,12 +1,10 @@
 import os
-from pathlib import Path
-import tempfile
 import unittest
 import uuid
 
 from pokelab.benchmark import run, schema_checks
 from pokelab.domain import aggregate, generate, make_capture, matches, project
-from pokelab.stores import MongoStore, SQLiteStore, mongo_client, VARIANTS
+from pokelab.stores import MongoStore, PostgresStore, mongo_client, VARIANTS
 
 
 class DomainTests(unittest.TestCase):
@@ -36,15 +34,18 @@ class DomainTests(unittest.TestCase):
                 run(**options)
 
 
-class SQLiteTests(unittest.TestCase):
+@unittest.skipUnless(
+    os.getenv("RUN_POSTGRES_TESTS") == "1",
+    "Set RUN_POSTGRES_TESTS=1 for real PostgreSQL integration",
+)
+class PostgresTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.store = SQLiteStore(Path(self.temp.name) / "test.sqlite")
+        self.store = PostgresStore("pokelab_test_" + uuid.uuid4().hex[:8])
         self.store.reset()
 
     def tearDown(self):
+        self.store.drop()
         self.store.close()
-        self.temp.cleanup()
 
     def test_roundtrip_relationships_projection_aggregation_and_cascade(self):
         records = generate(100)
@@ -60,21 +61,21 @@ class SQLiteTests(unittest.TestCase):
         self.assertEqual(self.store.find(identifier=42), [records[41]])
         deleted = self.store.delete()
         relations = self.store.connection.execute(
-            "SELECT COUNT(*) FROM capture_moves"
-        ).fetchone()[0]
+            "SELECT COUNT(*) AS count FROM capture_moves"
+        ).fetchone()["count"]
         self.assertEqual(relations, (100 - deleted) * 4)
 
     def test_foreign_key_and_write_rollback(self):
         records = generate(10)
         records[-1]["moves"][0]["id"] = 9999
-        import sqlite3
+        import psycopg
 
-        with self.assertRaises(sqlite3.IntegrityError):
+        with self.assertRaises(psycopg.errors.ForeignKeyViolation):
             self.store.insert(records)
         self.assertEqual(self.store.count(), 0)
 
     def test_benchmark_has_all_operations_and_verified_repetitions(self):
-        result = run([10, 100], 2, ["sqlite"])
+        result = run([10, 100], 2, ["postgres"])
         self.assertEqual(len(result["rows"]), 36)
         self.assertTrue(all(r["verified"] for r in result["rows"]))
 

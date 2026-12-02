@@ -71,7 +71,7 @@ class HTTPTests(unittest.TestCase):
     def test_invalid_requests_do_not_mutate(self):
         self.assertEqual(
             self.request(
-                "/api/captures?variant=sqlite",
+                "/api/captures?variant=postgres",
                 "POST",
                 {"nickname": "bad", "level": 101},
             )[0],
@@ -86,7 +86,7 @@ class HTTPTests(unittest.TestCase):
         )
         self.assertEqual(
             self.request(
-                "/api/captures?variant=sqlite",
+                "/api/captures?variant=postgres",
                 "POST",
                 {},
                 {"Origin": "https://unrelated.invalid"},
@@ -103,7 +103,8 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(result["status"], "completed")
         self.assertTrue(all(row["verified"] for row in result["rows"]))
-        self.assertEqual(self.request("/api/health")[1]["mongodb"], "online")
+        health = self.request("/api/health")[1]
+        self.assertEqual(health, {"postgres": "online", "mongodb": "online"})
 
 
 if __name__ == "__main__":

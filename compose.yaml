@@ -10,6 +10,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+  postgres:
+    image: docker.io/library/postgres:18.7
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: pokelab
+      POSTGRES_PASSWORD: pokelab
+      POSTGRES_DB: pokelab
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "pokelab", "-d", "pokelab"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
   influxdb:
     image: docker.io/library/influxdb:1.8.10
     profiles: [monitoring]
@@ -46,5 +62,6 @@ services:
       - ./monitoring/dashboards:/var/lib/grafana/dashboards:ro
 volumes:
   mongo-data:
+  postgres-data:
   metrics-data:
   grafana-data:

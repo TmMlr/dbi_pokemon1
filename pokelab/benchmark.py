@@ -18,14 +18,12 @@ import os
 from pathlib import Path
 import platform
 import random
-import sqlite3
 import statistics
-import tempfile
 from time import perf_counter_ns
 import uuid
 
 from .domain import aggregate, generate, matches, project
-from .stores import MongoStore, SQLiteStore, VARIANTS, mongo_client
+from .stores import MongoStore, PostgresStore, VARIANTS, mongo_client, postgres_uri
 
 ROOT = Path(__file__).resolve().parents[1]
 OPERATIONS = (
@@ -198,7 +196,7 @@ def run(
     if not variants or any(v not in VARIANTS for v in variants):
         raise ValueError("Unknown variant")
     variants = list(dict.fromkeys(variants))
-    client = mongo_client() if any(v != "sqlite" for v in variants) else None
+    client = mongo_client() if any(v != "postgres" for v in variants) else None
     run_id = (
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         + "-"
@@ -221,10 +219,9 @@ def run(
             "python": platform.python_version(),
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
-            "sqlite": sqlite3.sqlite_version,
-            "sqlite_durability": "WAL / synchronous=FULL / foreign_keys=ON",
+            "postgres_durability": "one transaction per write / synchronous_commit=on / fsync=on",
             "mongo_durability": "w=1 / j=true (standalone, no multi-document transaction)",
-            "transport": "SQLite in-process; MongoDB via configured URI (default loopback)",
+            "transport": "PostgreSQL and MongoDB as servers via configured URIs (default loopback)",
             "cache": "warm reads; OS/DB caches not flushed; validation also warms caches",
         },
         "rows": [],
@@ -232,6 +229,14 @@ def run(
         "schema_checks": [],
         "execution_order": [],
     }
+    if "postgres" in variants:
+        import psycopg
+
+        with psycopg.connect(postgres_uri(), connect_timeout=4) as connection:
+            result["environment"].update(
+                postgres=connection.execute("SHOW server_version").fetchone()[0],
+                psycopg=psycopg.__version__,
+            )
     if client:
         import pymongo
 
@@ -240,77 +245,76 @@ def run(
         )
     done, total = 0, len(sizes) * repeats * len(variants) * len(OPERATIONS)
     try:
-        with tempfile.TemporaryDirectory(prefix="pokelab-") as temp:
-            for size in sizes:
-                records = generate(size, seed)
-                expected_hashes = {
-                    op: fingerprint(value, op == "find_sorted")
-                    for op, value in expected_results(records).items()
-                }
-                for repetition in range(repeats):
-                    order = variants.copy()
-                    # A reproducible shuffle per repetition spreads warm-up and drift over all variants.
-                    random.Random(seed + size + repetition).shuffle(order)
-                    result["execution_order"].append(
-                        {"size": size, "repetition": repetition + 1, "variants": order}
+        for size in sizes:
+            records = generate(size, seed)
+            expected_hashes = {
+                op: fingerprint(value, op == "find_sorted")
+                for op, value in expected_results(records).items()
+            }
+            for repetition in range(repeats):
+                order = variants.copy()
+                # A reproducible shuffle per repetition spreads warm-up and drift over all variants.
+                random.Random(seed + size + repetition).shuffle(order)
+                result["execution_order"].append(
+                    {"size": size, "repetition": repetition + 1, "variants": order}
+                )
+                for variant in order:
+                    # Every run gets a fresh, uniquely named schema or database that is dropped afterwards.
+                    database = "pokelab_bench_" + uuid.uuid4().hex
+                    store = (
+                        PostgresStore(database)
+                        if variant == "postgres"
+                        else MongoStore(client, database, variant)
                     )
-                    for variant in order:
-                        # Every run gets a fresh, uniquely named database that is dropped afterwards.
-                        database = "pokelab_bench_" + uuid.uuid4().hex
-                        store = (
-                            SQLiteStore(Path(temp) / (database + ".sqlite"))
-                            if variant == "sqlite"
-                            else MongoStore(client, database, variant)
-                        )
-                        plans = []
-                        try:
-                            for operation, elapsed, value, digest in measure_variant(
-                                store,
-                                records,
-                                expected_hashes,
-                                plans if repetition == 0 else None,
-                            ):
-                                result["rows"].append(
+                    plans = []
+                    try:
+                        for operation, elapsed, value, digest in measure_variant(
+                            store,
+                            records,
+                            expected_hashes,
+                            plans if repetition == 0 else None,
+                        ):
+                            result["rows"].append(
+                                {
+                                    "variant": variant,
+                                    "size": size,
+                                    "repetition": repetition + 1,
+                                    "operation": operation,
+                                    "ms": elapsed,
+                                    "count": len(value)
+                                    if isinstance(value, list)
+                                    else value,
+                                    "verified": True,
+                                    "sha256": digest,
+                                }
+                            )
+                            done += 1
+                            if progress:
+                                progress(
                                     {
+                                        "done": done,
+                                        "total": total,
                                         "variant": variant,
                                         "size": size,
-                                        "repetition": repetition + 1,
                                         "operation": operation,
-                                        "ms": elapsed,
-                                        "count": len(value)
-                                        if isinstance(value, list)
-                                        else value,
-                                        "verified": True,
-                                        "sha256": digest,
                                     }
                                 )
-                                done += 1
-                                if progress:
-                                    progress(
-                                        {
-                                            "done": done,
-                                            "total": total,
-                                            "variant": variant,
-                                            "size": size,
-                                            "operation": operation,
-                                        }
-                                    )
-                            result["plans"] += [
-                                {"variant": variant, "size": size, "plan": plan}
-                                for plan in plans
-                            ]
-                            if (
-                                variant == "mongo_schema"
-                                and repetition == 0
-                                and size == sizes[0]
-                            ):
-                                result["schema_checks"] = schema_checks(
-                                    store, records[0]
-                                )
-                        finally:
-                            store.close()
-                            if variant != "sqlite":
-                                client.drop_database(database)
+                        result["plans"] += [
+                            {"variant": variant, "size": size, "plan": plan}
+                            for plan in plans
+                        ]
+                        if (
+                            variant == "mongo_schema"
+                            and repetition == 0
+                            and size == sizes[0]
+                        ):
+                            result["schema_checks"] = schema_checks(store, records[0])
+                    finally:
+                        if variant == "postgres":
+                            store.drop()
+                        else:
+                            client.drop_database(database)
+                        store.close()
         result["summary"] = summarize(result["rows"])
         result["status"] = "completed"
         return result

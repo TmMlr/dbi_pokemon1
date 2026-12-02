@@ -1,10 +1,11 @@
 import math
 import os
-import sqlite3
 import tempfile
 import threading
 import unittest
 import uuid
+
+import psycopg
 
 from pokelab.bench_custom import Parser
 from pokelab.bench_fixtures import index_enabled, set_index
@@ -72,7 +73,7 @@ class QueryParserTests(unittest.TestCase):
             {"action": "reset"},
             {"action": "indexes", "enabled": 1},
             {"action": "query", "queryId": "bad"},
-            {"action": "custom", "target": "sqlite", "sql": " "},
+            {"action": "custom", "target": "postgres", "sql": " "},
             {"action": "suite", "unexpected": True},
             {"action": "suite", "target": "arbitrary"},
         ):
@@ -80,89 +81,89 @@ class QueryParserTests(unittest.TestCase):
                 validate_request(request)
 
 
-class WorkbenchSQLiteTests(unittest.TestCase):
+@unittest.skipUnless(os.getenv("RUN_POSTGRES_TESTS") == "1", "Requires real PostgreSQL")
+class WorkbenchPostgresTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.workbench = Workbench(
             self.temp.name, "pokelab_test_" + uuid.uuid4().hex[:8]
         )
-        with self.workbench.fixtures.open("sqlite") as store:
+        with self.workbench.fixtures.open("postgres") as store:
             store.insert(generate(100))
 
     def tearDown(self):
+        self.workbench.fixtures.drop()
         self.workbench.fixtures.close()
         self.temp.cleanup()
 
     def test_presets_read_all_preview_bounded_and_writes_discarded(self):
-        full = self.workbench.operation("sqlite", "find_all")
+        full = self.workbench.operation("postgres", "find_all")
         self.assertEqual(full["rows"], 100)
         self.assertEqual(len(full["preview"]), 25)
         for query in QUERIES:
-            result = self.workbench.operation("sqlite", query["id"])
+            result = self.workbench.operation("postgres", query["id"])
             self.assertGreaterEqual(result["databaseMs"], 0)
             self.assertFalse(result["committed"])
-        with self.workbench.fixtures.open("sqlite") as store:
+        with self.workbench.fixtures.open("postgres") as store:
             self.assertEqual(store.find(), generate(100))
-        constraint = self.workbench.operation("sqlite", "duplicate_id")
-        self.assertEqual(
-            constraint["expectedError"]["code"], "SQLITE_CONSTRAINT_PRIMARYKEY"
-        )
+        constraint = self.workbench.operation("postgres", "duplicate_id")
+        self.assertEqual(constraint["expectedError"]["code"], "23505")
 
     def test_custom_commit_discard_and_sql_boundaries(self):
         request = {
             "sql": "UPDATE captures SET nickname='Edited' WHERE id=1 RETURNING nickname"
         }
         self.assertEqual(
-            self.workbench.operation("sqlite", "custom", False, request)["preview"],
+            self.workbench.operation("postgres", "custom", False, request)["preview"],
             [{"nickname": "Edited"}],
         )
-        with self.workbench.fixtures.open("sqlite") as store:
+        with self.workbench.fixtures.open("postgres") as store:
             self.assertNotEqual(store.find(identifier=1)[0]["nickname"], "Edited")
-        self.workbench.operation("sqlite", "custom", True, request)
-        with self.workbench.fixtures.open("sqlite") as store:
+        self.workbench.operation("postgres", "custom", True, request)
+        with self.workbench.fixtures.open("postgres") as store:
             self.assertEqual(store.find(identifier=1)[0]["nickname"], "Edited")
         for sql in (
             "DROP TABLE captures",
-            'ATTACH DATABASE "/tmp/out.sqlite" AS other',
-            "PRAGMA foreign_keys=OFF",
+            "COMMIT",
+            "SET ROLE pokelab",
             "SELECT 1; DELETE FROM captures",
-            'SELECT load_extension("evil")',
-            "BEGIN",
+            "SELECT pg_read_file('/etc/passwd')",
+            "SELECT * FROM pokelab_demo.captures",
         ):
-            with self.subTest(sql=sql), self.assertRaises(sqlite3.Error):
-                self.workbench.operation("sqlite", "custom", True, {"sql": sql})
+            with self.subTest(sql=sql), self.assertRaises(psycopg.Error):
+                self.workbench.operation("postgres", "custom", True, {"sql": sql})
 
     def test_seed_append_reset_and_index_persistence(self):
-        with self.workbench.fixtures.open("sqlite") as store:
+        with self.workbench.fixtures.open("postgres") as store:
             set_index(store, True)
         job = {"result": {"operations": []}}
         self.workbench.perform(
             job,
             validate_request(
-                {"action": "insert", "target": "sqlite", "count": 100, "seed": 42}
+                {"action": "insert", "target": "postgres", "count": 100, "seed": 42}
             ),
             "",
         )
-        with self.workbench.fixtures.open("sqlite") as store:
+        with self.workbench.fixtures.open("postgres") as store:
             self.assertEqual(store.count(), 200)
             self.assertTrue(index_enabled(store))
         self.workbench.operation(
-            "sqlite", "insert", False, {"insertCount": 100, "seed": 42}
+            "postgres", "insert", False, {"insertCount": 100, "seed": 42}
         )
-        with self.workbench.fixtures.open("sqlite") as store:
+        with self.workbench.fixtures.open("postgres") as store:
             self.assertEqual(store.count(), 200)
         self.workbench.perform(
             job,
             validate_request(
                 {
                     "action": "reset",
-                    "target": "sqlite",
+                    "target": "postgres",
                     "confirm": "RESET BENCHMARK DATA",
                 }
             ),
             "",
         )
-        with self.workbench.fixtures.open("sqlite") as store:
+        with self.workbench.fixtures.open("postgres") as store:
             self.assertEqual(store.count(), 0)
             self.assertTrue(index_enabled(store))
 
@@ -171,7 +172,7 @@ class WorkbenchSQLiteTests(unittest.TestCase):
         try:
             with self.assertRaises(BenchError) as error:
                 self.workbench.start(
-                    {"action": "query", "target": "sqlite", "queryId": "find_all"}, ""
+                    {"action": "query", "target": "postgres", "queryId": "find_all"}, ""
                 )
             self.assertEqual(error.exception.status, 409)
         finally:
@@ -187,7 +188,7 @@ class WorkbenchSQLiteTests(unittest.TestCase):
 
         self.workbench.worker = worker
         job = self.workbench.start(
-            {"action": "query", "target": "sqlite", "queryId": "find_all"}, ""
+            {"action": "query", "target": "postgres", "queryId": "find_all"}, ""
         )
         self.assertTrue(done.wait(15))
         self.assertEqual(self.workbench.history(job["id"])["status"], "completed")
@@ -202,19 +203,13 @@ class WorkbenchSQLiteTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.getenv("RUN_MONGO_TESTS") == "1", "Requires real MongoDB")
-class WorkbenchMongoTests(WorkbenchSQLiteTests):
-    # Inherits SQLite contract coverage; additional cross-database checks below.
+class WorkbenchMongoTests(WorkbenchPostgresTests):
+    # Inherits PostgreSQL contract coverage; additional cross-database checks below.
     def setUp(self):
         super().setUp()
         for target in ("mongo_embedded", "mongo_referenced", "mongo_schema"):
             with self.workbench.fixtures.open(target) as store:
                 store.insert(generate(100))
-
-    def tearDown(self):
-        client = self.workbench.fixtures.get_client()
-        for target in ("mongo_embedded", "mongo_referenced", "mongo_schema"):
-            client.drop_database(self.workbench.fixtures.namespace + "_" + target)
-        super().tearDown()
 
     def test_all_presets_discard_and_equivalent_projection_join_aggregation(self):
         for target in ("mongo_embedded", "mongo_referenced", "mongo_schema"):
@@ -223,7 +218,7 @@ class WorkbenchMongoTests(WorkbenchSQLiteTests):
                     result = self.workbench.operation(target, query["id"])
                     self.assertFalse(result["committed"])
                     if query["id"] in ("find_sorted", "find_related", "aggregate"):
-                        sql = self.workbench.operation("sqlite", query["id"])
+                        sql = self.workbench.operation("postgres", query["id"])
                         self.assertEqual(result["rows"], sql["rows"])
                         self.assertEqual(result["preview"], sql["preview"])
                     if query["kind"] == "constraint":

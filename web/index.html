@@ -35,7 +35,8 @@
         <span class="eyebrow">EIN DATENSATZ. ZWEI WELTEN.</span>
         <p>Relational denken.<br />In Dokumenten speichern.</p>
         <div class="engine">
-          <span class="status-dot"></span> SQLite <span>lokal</span>
+          <span class="status-dot pending" id="postgres-dot"></span> PostgreSQL
+          <span id="postgres-status">prüfen …</span>
         </div>
         <div class="engine">
           <span class="status-dot pending" id="mongo-dot"></span> MongoDB
@@ -56,7 +57,7 @@
             <p class="eyebrow orange">DAS EXPERIMENT</p>
             <h1>Gleiche Daten.<br /><span>Andere Perspektiven.</span></h1>
             <p class="lead">
-              SQLite trifft MongoDB. Ein reproduzierbarer Vergleich<br
+              PostgreSQL trifft MongoDB. Ein reproduzierbarer Vergleich<br
                 class="desktop"
               />
               von Datenmodellen, CRUD-Operationen und Laufzeiten.
@@ -117,9 +118,9 @@
                   ><input
                     type="checkbox"
                     name="variant"
-                    value="sqlite"
+                    value="postgres"
                     checked />
-                  <span>SQLite <small>4 normalisierte Tabellen</small></span
+                  <span>PostgreSQL <small>4 normalisierte Tabellen</small></span
                   ><i class="swatch sql"></i></label
                 ><label class="check"
                   ><input
@@ -221,8 +222,8 @@
               <span aria-hidden="true">ⓘ</span>
               <p>
                 Gemessen wird bis zum vollständigen Ergebnis im Python-Client.
-                SQLite läuft im Prozess; MongoDB über eine Serververbindung.
-                Dieser Versuch ist keine allgemeine Rangliste.
+                Beide Datenbanken laufen als Server über Loopback. Dieser
+                Versuch ist keine allgemeine Rangliste.
               </p>
             </div>
             <div class="download-row">
@@ -247,7 +248,7 @@
               <thead>
                 <tr>
                   <th>Operation</th>
-                  <th>SQLite</th>
+                  <th>PostgreSQL</th>
                   <th>Embedded</th>
                   <th>+ Index</th>
                   <th>+ Schema</th>
@@ -290,7 +291,7 @@
               <option value="mongo_indexed">MongoDB · mit Index</option>
               <option value="mongo_schema">MongoDB · mit Schema</option>
               <option value="mongo_referenced">MongoDB · Referenced</option>
-              <option value="sqlite">SQLite · Relational</option>
+              <option value="postgres">PostgreSQL · Relational</option>
             </select></label
           ><label class="check"
             ><input type="checkbox" id="collection-filter" /> Kanto · Level ≥
