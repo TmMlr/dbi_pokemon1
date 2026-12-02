@@ -13,7 +13,8 @@ import time
 
 from .bench_service import BenchError
 from .domain import generate
-from .stores import SQL_FILTER, MongoStore, PostgresStore, VARIANTS
+from . import models
+from .stores import MongoStore, PostgresStore, VARIANTS
 
 SIZE = 1000
 INSERT_BATCH = 10
@@ -60,14 +61,8 @@ TYPE_OPERATIONS = {
     "Psychic": "find_id",
 }
 
-JOIN = "SELECT c.*,s.name,s.type FROM captures c JOIN species s ON c.species_id=s.id"
-MOVES_QUERY = "SELECT … FROM capture_moves cm JOIN moves m ON cm.move_id=m.id WHERE cm.capture_id IN (…)"
-MONGO_FILTER = '{region: "Kanto", level: {$gte: 50}}'
-PROJECTION = "{_id: 0, id: 1, nickname: 1, level: 1, region: 1}"
-LOOKUPS = "{$lookup: species}, {$unwind: '$species'}, {$lookup: moves}, {$project: …}"
-
-# Each operation calls the same store method the benchmark times. sql and mongo show
-# the statement it sends; referenced replaces mongo where that variant needs $lookup.
+# Each operation calls the same store method the benchmark times; query_text shows
+# the simplified statements from models.queries, plus find_id which only exists here.
 # Writes run on the pristine dataset and reset it afterwards, outside the measurement,
 # so every turn starts from the same 1,000 captures.
 OPERATIONS = {
@@ -77,81 +72,47 @@ OPERATIONS = {
         "run": lambda store, target: store.insert(
             generate(INSERT_BATCH, seed=target, start_id=SIZE + 1)
         ),
-        "sql": f"COPY captures FROM STDIN  -- {INSERT_BATCH} Zeilen\n"
-        f"COPY capture_moves FROM STDIN  -- {INSERT_BATCH * 4} Zeilen",
-        "mongo": f"db.captures.insertMany([…])  // {INSERT_BATCH} Dokumente",
     },
     "update_filter": {
         "label": "Update · mit Filter",
         "write": True,
         "run": lambda store, target: store.update(True),
-        "sql": "UPDATE captures SET favorite=true WHERE " + SQL_FILTER,
-        "mongo": f"db.captures.updateMany({MONGO_FILTER}, {{$set: {{favorite: true}}}})",
     },
     "update_all": {
         "label": "Update · ohne Filter",
         "write": True,
         "run": lambda store, target: store.update(False),
-        "sql": "UPDATE captures SET reviewed=true",
-        "mongo": "db.captures.updateMany({}, {$set: {reviewed: true}})",
     },
     "delete_filter": {
         "label": "Delete · mit Filter",
         "write": True,
         "run": lambda store, target: store.delete(),
-        "sql": "DELETE FROM captures WHERE "
-        + SQL_FILTER
-        + "  -- capture_moves per CASCADE",
-        "mongo": f"db.captures.deleteMany({MONGO_FILTER})",
     },
     "find_all": {
         "label": "Find · ohne Filter",
         "run": lambda store, target: store.find(),
-        "sql": JOIN + "\n" + MOVES_QUERY,
-        "mongo": "db.captures.find({}, {_id: 0})",
-        "referenced": f"db.captures.aggregate([{{$match: {{}}}}, {LOOKUPS}])",
     },
     "find_filter": {
         "label": "Find · mit Filter",
         "run": lambda store, target: store.find(filtered=True),
-        "sql": JOIN + " WHERE " + SQL_FILTER + "\n" + MOVES_QUERY,
-        "mongo": f"db.captures.find({MONGO_FILTER}, {{_id: 0}})",
-        "referenced": f"db.captures.aggregate([{{$match: {MONGO_FILTER}}}, {LOOKUPS}])",
     },
     "find_projection": {
         "label": "Find · mit Projektion",
         "run": lambda store, target: store.find(filtered=True, projection=True),
-        "sql": "SELECT c.id,c.nickname,c.level,c.region FROM captures c WHERE "
-        + SQL_FILTER,
-        "mongo": f"db.captures.find({MONGO_FILTER}, {PROJECTION})",
     },
     "find_sorted": {
         "label": "Find · sortiert",
         "run": lambda store, target: store.find(True, True, True),
-        "sql": "SELECT c.id,c.nickname,c.level,c.region FROM captures c WHERE "
-        + SQL_FILTER
-        + " ORDER BY c.level DESC,c.id ASC",
-        "mongo": f"db.captures.find({MONGO_FILTER}, {PROJECTION})"
-        ".sort({level: -1, id: 1})",
     },
     "aggregate": {
         "label": "Aggregation · nach Typ",
         "run": lambda store, target: store.aggregate(),
-        "sql": "SELECT s.type,COUNT(*),SUM(c.level) FROM captures c "
-        "JOIN species s ON c.species_id=s.id GROUP BY s.type",
-        "mongo": "db.captures.aggregate([{$group: {_id: '$species.type', "
-        "count: {$sum: 1}, level_sum: {$sum: '$level'}}}, {$sort: {type: 1}}])",
-        "referenced": "db.captures.aggregate([{$lookup: species}, {$unwind: '$species'}, "
-        "{$group: {_id: '$species.type', …}}, {$sort: {type: 1}}])",
     },
     "find_id": {
         "label": "Find · per ID (Ziel)",
         "run": lambda store, target: store.find(identifier=target),
-        "sql": JOIN + " WHERE c.id={target}\n" + MOVES_QUERY,
-        "mongo": "db.captures.find({{_id: {target}}}, {{_id: 0}})",
-        "referenced": "db.captures.aggregate([{{$match: {{_id: {target}}}}}, "
-        + LOOKUPS.replace("{", "{{").replace("}", "}}")
-        + "])",
+        "sql": "SELECT * FROM captures WHERE id = {target};",
+        "mongo": "db.captures.findOne({{ _id: {target} }})",
     },
 }
 
@@ -161,15 +122,13 @@ def opposite(side):
 
 
 def query_text(operation, variant, target):
-    """Return the statement an operation sends to this variant."""
-    spec = OPERATIONS[operation]
-    if variant == "postgres":
-        text = spec["sql"]
-    elif variant == "mongo_referenced":
-        text = spec.get("referenced", spec["mongo"])
-    else:
-        text = spec["mongo"]
-    return text.format(target=target) if operation == "find_id" else text
+    """Return the simplified statement for an operation on this variant."""
+    if operation == "find_id":
+        spec = OPERATIONS[operation]
+        text = spec["sql"] if variant == "postgres" else spec["mongo"]
+        return text.format(target=target)
+    model = {"postgres": "postgres", "mongo_referenced": "referenced"}
+    return models.queries()[operation][model.get(variant, "embedded")]
 
 
 def damage(power, own_ms, other_ms):
