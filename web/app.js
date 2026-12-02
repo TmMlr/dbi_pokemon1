@@ -1,3 +1,6 @@
+// Dashboard at /: runs the mandatory benchmark and manages the capture
+// collection. Routes are served by pokelab/server.py.
+
 const $ = (selector) => document.querySelector(selector);
 const variants = [
   "sqlite",
@@ -43,6 +46,8 @@ let result = null,
   toastTimer,
   polling = false,
   collectionRequest = 0;
+
+// Send a JSON request and throw the server's error message on failure.
 async function api(path, method = "GET", body) {
   const response = await fetch(path, {
     method,
@@ -53,6 +58,7 @@ async function api(path, method = "GET", body) {
   if (!response.ok) throw new Error(value.error || "Anfrage fehlgeschlagen.");
   return value;
 }
+
 function toast(message, error = false) {
   clearTimeout(toastTimer);
   $("#toast").textContent = message;
@@ -60,6 +66,8 @@ function toast(message, error = false) {
   $("#toast").hidden = false;
   toastTimer = setTimeout(() => ($("#toast").hidden = true), 6000);
 }
+
+// Wrap an async handler so its errors appear as a toast.
 function guard(fn) {
   return async (...args) => {
     try {
@@ -69,6 +77,9 @@ function guard(fn) {
     }
   };
 }
+
+// Mandatory benchmark: chart and table of the latest run, run form and polling.
+
 function renderResults() {
   const size = Number($("#chart-size").value),
     operation = $("#chart-operation").value;
@@ -106,6 +117,8 @@ function renderResults() {
     )
     .join("");
 }
+
+// GET /api/results returns the latest saved run, or null before the first one.
 async function loadResults() {
   result = await api("/api/results");
   if (result) {
@@ -122,6 +135,8 @@ async function loadResults() {
   }
   renderResults();
 }
+
+// GET /api/benchmark reports progress; poll until the background run ends.
 async function poll() {
   if (polling) return;
   polling = true;
@@ -154,6 +169,8 @@ async function poll() {
     polling = false;
   }
 }
+
+// POST /api/benchmark starts a run with the chosen sizes, repeats and variants.
 $("#benchmark-form").addEventListener(
   "submit",
   guard(async (event) => {
@@ -190,6 +207,9 @@ document.querySelectorAll("[data-view]").forEach((button) =>
     }),
   ),
 );
+
+// Capture collection: one card per Pokémon, colored by species type.
+
 const typeStyles = {
   Grass: ["#e7eedc", "#83a95a"],
   Fire: ["#f6e5db", "#e98a57"],
@@ -202,6 +222,9 @@ const typeStyles = {
 };
 const variantQuery = () =>
   "?variant=" + encodeURIComponent($("#collection-variant").value);
+
+// GET /api/captures lists up to 100 captures of the selected variant. A newer
+// request supersedes older ones, so late responses cannot overwrite it.
 async function loadCollection() {
   const request = ++collectionRequest;
   $("#capture-grid").innerHTML = '<p class="empty">Sammlung wird geladen …</p>';
@@ -235,6 +258,8 @@ async function loadCollection() {
 $("#collection-variant").addEventListener("change", guard(loadCollection));
 $("#collection-filter").addEventListener("change", guard(loadCollection));
 $("#refresh").addEventListener("click", guard(loadCollection));
+
+// POST /api/captures/seed appends 24 generated captures.
 $("#seed").addEventListener(
   "click",
   guard(async () => {
@@ -243,6 +268,8 @@ $("#seed").addEventListener(
     toast("24 Datensätze gespeichert.");
   }),
 );
+
+// Capture dialog: empty for new captures, prefilled for editing.
 function openEditor(record) {
   $("#capture-form").reset();
   $("#capture-id").value = record?.id || "";
@@ -266,6 +293,8 @@ $("#close-dialog").addEventListener("click", () =>
   $("#capture-dialog").close(),
 );
 $("#close-json").addEventListener("click", () => $("#json-dialog").close());
+
+// Card buttons show the JSON, open the editor or DELETE /api/captures/<id>.
 $("#capture-grid").addEventListener(
   "click",
   guard(async (event) => {
@@ -292,6 +321,8 @@ $("#capture-grid").addEventListener(
     }
   }),
 );
+
+// POST /api/captures creates a capture; PUT /api/captures/<id> replaces one.
 $("#capture-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const id = $("#capture-id").value;
@@ -316,6 +347,9 @@ $("#capture-form").addEventListener("submit", async (event) => {
     $("#form-error").textContent = error.message;
   }
 });
+
+// Startup: GET /api/catalog fills the form options, GET /api/health shows
+// whether MongoDB is reachable.
 async function init() {
   const catalog = await api("/api/catalog");
   $("#species").innerHTML = catalog.species

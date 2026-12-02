@@ -1,8 +1,13 @@
+// k6 workload for the workbench suite, started by bench_service.Workbench.run_k6.
+// Each iteration asks the server to measure every operation on every database;
+// the server times the database call and k6 records those timings as metrics.
+
 import http from "k6/http";
 import { check } from "k6";
 import exec from "k6/execution";
 import { Trend, Counter, Rate } from "k6/metrics";
 
+// Custom metrics, streamed to InfluxDB when K6_OUT is set, feed the Grafana panels.
 const database = new Trend("pokelab_database_ms", true);
 const operation = new Trend("pokelab_operation_ms", true);
 const generation = new Trend("pokelab_generation_ms", true);
@@ -13,6 +18,7 @@ const success = new Rate("pokelab_success");
 const databases = __ENV.DATABASES.split(",");
 const operations = __ENV.OPERATIONS.split(",");
 
+// shared-iterations splits exactly ITERATIONS iterations across VUS virtual users.
 export const options = {
   scenarios: {
     workload: {
@@ -65,6 +71,7 @@ export default function () {
   }
 }
 
+// Write the full summary to the file the server reads after the run.
 export function handleSummary(data) {
   return {
     [__ENV.SUMMARY_PATH]: JSON.stringify(data),

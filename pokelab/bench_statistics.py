@@ -1,4 +1,7 @@
-"""Descriptive statistics for repeated requests, not independent experiment runs."""
+"""Descriptive statistics for repeated requests, not independent experiment runs.
+
+Used by bench_service.Workbench.analyze for each operation of a k6 suite.
+"""
 
 import math
 import statistics
@@ -16,6 +19,7 @@ T95 = (
 
 
 def sample_statistics(values, confidence=True):
+    """Summarize timings; the t-interval is only meaningful for sequential requests."""
     if any(
         type(x) not in (int, float) or not math.isfinite(x) or x < 0 for x in values
     ):

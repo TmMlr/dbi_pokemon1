@@ -1,4 +1,9 @@
-"""Deterministic, offline fixtures. One test case is one captured Pokémon."""
+"""Deterministic, offline fixtures. One test case is one captured Pokémon.
+
+Holds the species and move catalogs, the seeded capture generator and pure-Python
+reference versions of the benchmark's filter, projection and aggregation.
+benchmark.py checks every database result against these functions.
+"""
 
 from copy import deepcopy
 import random
@@ -49,6 +54,7 @@ REGIONS = ["Kanto", "Johto", "Hoenn", "Sinnoh"]
 
 
 def generate(count: int, seed: int = 42, start_id: int = 1) -> list[dict]:
+    """Generate captures with IDs from start_id; the same seed yields the same data."""
     if type(count) is not int or not 1 <= count <= 100_000:
         raise ValueError("count must be between 1 and 100000")
     rng = random.Random(seed)
@@ -72,14 +78,17 @@ def generate(count: int, seed: int = 42, start_id: int = 1) -> list[dict]:
 
 
 def matches(record: dict) -> bool:
+    """Reference for the benchmark filter: Kanto captures at level 50 or above."""
     return record["region"] == "Kanto" and record["level"] >= 50
 
 
 def project(record: dict) -> dict:
+    """Reference for the benchmark projection."""
     return {key: record[key] for key in ("id", "nickname", "level", "region")}
 
 
 def aggregate(records: list[dict]) -> list[dict]:
+    """Reference for the aggregation: count and level sum per species type."""
     groups = {}
     for record in records:
         group = groups.setdefault(

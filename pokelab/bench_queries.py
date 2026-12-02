@@ -1,4 +1,9 @@
-"""Visible native query presets adapted to the Pokémon schema."""
+"""Visible native query presets adapted to the Pokémon schema.
+
+Each preset holds SQL, embedded-Mongo and, where it differs, referenced-Mongo
+("mongoRef") source text. The workbench shows them in its editors and runs them
+through bench_custom.py; the kind decides whether a run needs an isolated copy.
+"""
 
 import json
 
@@ -8,6 +13,7 @@ WHERE = " WHERE " + SQL_FILTER
 
 
 def expression(method, *args):
+    """Render a Mongo shell expression on the captures collection."""
     return "db.captures." + method + "(" + ", ".join(json.dumps(a) for a in args) + ")"
 
 

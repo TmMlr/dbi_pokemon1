@@ -1,4 +1,10 @@
-"""Benchmark workbench: individual jobs, isolated writes, k6 and request statistics."""
+"""Benchmark workbench: individual jobs, isolated writes, k6 and request statistics.
+
+Backs the /benchmark page (web/benchmark.js) through /api/benchmark/* in server.py.
+Workbench.start runs one job at a time in a thread: insert, reset, indexes, a single
+preset, custom editor code or a k6 suite. During a suite, k6 runs
+benchmarks/workload.js, which calls Workbench.sample once per measured operation.
+"""
 
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -25,12 +31,15 @@ from .stores import VARIANTS
 
 
 class BenchError(Exception):
+    """An error whose message is safe to show in the UI, with its HTTP status."""
+
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
 
 
 def targets(target):
+    """Expand the UI's database selection into variant names."""
     if target == "all":
         return ["sqlite", "mongo_embedded", "mongo_referenced"]
     if target == "both":
@@ -41,12 +50,14 @@ def targets(target):
 
 
 def editor_key(target):
+    """Name the editor, and preset field, that holds the source for a variant."""
     if target == "sqlite":
         return "sql"
     return "mongoRef" if target == "mongo_referenced" else "mongo"
 
 
 def is_duplicate_key_error(target, exc):
+    """Tell whether exc is the primary-key violation the duplicate_id preset expects."""
     if target == "sqlite":
         return (
             isinstance(exc, sqlite3.IntegrityError)
@@ -59,6 +70,7 @@ def is_duplicate_key_error(target, exc):
 
 
 def validate_request(data):
+    """Check a job request from the UI and fill in defaults."""
     if not isinstance(data, dict):
         raise ValueError("JSON-Objekt erforderlich.")
     request = deepcopy(data)
@@ -125,6 +137,7 @@ def milliseconds(start):
 
 
 def safe_json(value):
+    """Convert BSON types such as ObjectId and datetime into plain JSON values."""
     try:
         from bson.json_util import dumps
 
@@ -134,6 +147,8 @@ def safe_json(value):
 
 
 class Workbench:
+    """Run workbench jobs one at a time and keep the last 50 in history.json."""
+
     def __init__(self, root=None, namespace="pokelab_lab", gate=None):
         self.root = Path(root or ROOT / ".runtime/workbench")
         self.fixtures = Fixtures(self.root, namespace)
@@ -145,6 +160,7 @@ class Workbench:
         self.history_file = self.root / "history.json"
         if self.history_file.exists():
             self.jobs = json.loads(self.history_file.read_text())[:50]
+            # A job still marked running was interrupted by a server restart.
             for job in self.jobs:
                 if job["status"] == "running":
                     job.update(
@@ -197,6 +213,7 @@ class Workbench:
             temporary.replace(self.history_file)
 
     def start(self, data, base_url):
+        """Validate the request, take the gate and start the job thread."""
         request = validate_request(data)
         if request["action"] == "suite" and not self.k6:
             raise BenchError(
@@ -236,6 +253,7 @@ class Workbench:
         return self.history(job["id"])
 
     def worker(self, job, request, base_url):
+        """Job thread: run, record the outcome and always release the gate."""
         started = time.perf_counter_ns()
         try:
             self.perform(job, request, base_url)
@@ -270,6 +288,7 @@ class Workbench:
             job["progress"] = text
 
     def perform(self, job, request, base_url):
+        """Execute a non-suite job on each selected target in turn."""
         action, selected = request["action"], targets(request["target"])
         if action == "suite":
             self.suite(job, request, selected, base_url)
@@ -320,6 +339,11 @@ class Workbench:
             self.persist()  # Successful earlier targets remain visible if a later target fails.
 
     def operation(self, target, query_id, commit=False, request=None, preview_limit=25):
+        """Run one preset or editor query on one target and time its phases.
+
+        databaseMs covers only the database call; totalMs also includes generation,
+        copying the fixtures (preparation) and dropping the copy again (cleanup).
+        """
         request = request or {}
         began = time.perf_counter_ns()
         preset = BY_ID.get(query_id)
@@ -344,6 +368,7 @@ class Workbench:
                 else target == "sqlite" or parsed["write"]
             )
         )
+        # Writes run on a disposable copy unless the user confirmed keeping them.
         isolated = (write and not commit) or constraint
         context = self.fixtures.copy(target) if isolated else self.fixtures.open(target)
         batch, generation_ms = None, 0
@@ -408,6 +433,7 @@ class Workbench:
         }
 
     def suite(self, job, request, selected, base_url):
+        """Run a k6 suite once per index mode and restore the original indexes after."""
         queries = [q["id"] for q in QUERIES if q["kind"] != "constraint"]
         operations = (["insert"] if request["workload"] != "queries" else []) + (
             queries if request["workload"] != "inserts" else []
@@ -451,6 +477,7 @@ class Workbench:
                 )
 
     def suite_phase(self, job, request, selected, operations, indexed, base_url):
+        """Set the index mode, warm up, let k6 drive the samples and analyze them."""
         phase = {
             "indexed": indexed,
             "indexOperations": [],
@@ -488,6 +515,8 @@ class Workbench:
         self.progress(
             job, f"k6 · Index {'an' if indexed else 'aus'} · 0 / {phase['expected']}"
         )
+        # Workbench.sample accepts requests only for this session's token and each
+        # target/operation/iteration only once.
         session = {
             "token": secrets.token_urlsafe(32),
             "request": request,
@@ -517,6 +546,7 @@ class Workbench:
             self.persist()
 
     def run_k6(self, job, request, session, indexed, base_url):
+        """Run benchmarks/workload.js and check that k6 made every expected request."""
         phase = session["phase"]
         with tempfile.TemporaryDirectory(prefix="pokelab-k6-") as directory:
             summary_path = Path(directory) / "summary.json"
@@ -532,6 +562,7 @@ class Workbench:
                 "RUN_ID": job["id"],
                 "INDEX_MODE": "on" if indexed else "off",
             }
+            # With `just serve`, k6 also streams its metrics to InfluxDB for Grafana.
             if os.getenv("BENCHMARK_INFLUX_URL"):
                 env.update(
                     K6_OUT="influxdb=" + os.environ["BENCHMARK_INFLUX_URL"],
@@ -557,6 +588,7 @@ class Workbench:
             raise AssertionError("Unvollständige k6-Messreihe")
 
     def analyze(self, phase, selected, operations, confidence):
+        """Compute statistics per target and operation from the phase's samples."""
         for target in selected:
             for operation in operations:
                 values = [
@@ -580,6 +612,7 @@ class Workbench:
                     )
 
     def sample(self, token, data):
+        """Measure one operation on behalf of k6 and record it in the active session."""
         with self.lock:
             session = self.session
             if (

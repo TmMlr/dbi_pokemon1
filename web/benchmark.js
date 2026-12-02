@@ -1,3 +1,6 @@
+// Benchmark workbench at /benchmark. Every request goes to /api/benchmark/*,
+// handled by pokelab/bench_service.py.
+
 const $ = (selector) => document.querySelector(selector);
 const names = {
   sqlite: "SQLite",
@@ -58,6 +61,7 @@ const statNames = {
   max: "Maximum",
 };
 
+// GET when body is undefined, otherwise POST the body as JSON.
 async function api(path, body) {
   const response = await fetch(
     "/api/benchmark/" + path,
@@ -73,10 +77,12 @@ async function api(path, body) {
   if (!response.ok) throw new Error(data.error || "Anfrage fehlgeschlagen.");
   return data;
 }
+
 function showError(error) {
   $("#lab-error").textContent = error.message || String(error);
   $("#lab-error").hidden = false;
 }
+
 function guard(fn) {
   return async (...args) => {
     try {
@@ -87,6 +93,8 @@ function guard(fn) {
     }
   };
 }
+
+// Disable every job button while a job runs; only one job runs at a time.
 function busy(value) {
   isBusy = value;
   document
@@ -94,6 +102,8 @@ function busy(value) {
     .forEach((button) => (button.disabled = value));
   $("#start-suite").disabled = value || !k6Available;
 }
+
+// Fill every database selector with the same options.
 const targetOptions =
   '<option value="all">Alle drei · SQL + Embedded + Referenced</option><option value="both">SQL + Embedded</option>' +
   Object.entries(names)
@@ -103,6 +113,7 @@ document
   .querySelectorAll("[data-target]")
   .forEach((select) => (select.innerHTML = targetOptions));
 
+// Fixture overview: counts and index state per database, k6 and Grafana links.
 function renderState(state) {
   k6Available = state.k6Available;
   $("#k6-status").textContent = k6Available
@@ -120,6 +131,8 @@ function renderState(state) {
     $("#grafana").hidden = false;
   }
 }
+
+// Job history and job details, including the k6 suite's comparison charts.
 function renderHistory() {
   $("#lab-history").innerHTML = jobs.length
     ? jobs
@@ -130,11 +143,13 @@ function renderHistory() {
         .join("")
     : '<tr><td class="empty-history" colspan="6">Noch keine Läufe. Beginne mit einem gemeinsamen Datenbatch.</td></tr>';
 }
+
 function operationTitle(id) {
   return id === "insert"
     ? "Insert"
     : catalog.find((q) => q.id === id)?.title || id;
 }
+
 function statsTable(phase) {
   return `<details class="stats-detail"><summary>Streuung, Konfidenzintervalle & Stichprobengröße</summary><p class="comparison-warning">${selectedJob?.result.request.vus > 1 ? "Bei parallelen VUs werden keine Konfidenzintervalle ausgewiesen." : "95%-t-Intervalle schätzen den Mittelwert innerhalb dieses Laufs; sie beweisen keine allgemeine Überlegenheit."} Wenige Messungen ergeben instabile Quantile und Intervalle. Wiederholte Requests sind keine unabhängigen Versuchsreihen.</p><div class="table-scroll"><table><thead><tr><th>Operation / Datenbank</th><th>n</th><th>Mittel</th><th>SD</th><th>CV</th><th>95%-Intervall</th></tr></thead><tbody>${phase.results
     .map((row) => {
@@ -143,6 +158,7 @@ function statsTable(phase) {
     })
     .join("")}</tbody></table></div></details>`;
 }
+
 function comparison(phase) {
   const operations = [...new Set(phase.results.map((row) => row.queryId))];
   return operations
@@ -159,6 +175,7 @@ function comparison(phase) {
     })
     .join("");
 }
+
 function indexComparison(phases) {
   const off = phases.find((p) => !p.indexed),
     on = phases.find((p) => p.indexed);
@@ -174,6 +191,7 @@ function indexComparison(phases) {
     })
     .join("")}</tbody></table></div></details>`;
 }
+
 function renderJob(job) {
   selectedJob = job;
   $("#lab-job").hidden = false;
@@ -236,6 +254,7 @@ function renderJob(job) {
   }
   $("#lab-job-result").innerHTML = html;
 }
+
 function renderQueries() {
   $("#query-presets").innerHTML = catalog
     .map(
@@ -260,6 +279,8 @@ function renderQueries() {
     )
     .join("");
 }
+
+// Editors: drafts survive reloads through localStorage; presets fill all three.
 function saveDrafts() {
   try {
     localStorage.setItem(
@@ -274,6 +295,7 @@ function saveDrafts() {
     /* Draft persistence is optional in private browsing. */
   }
 }
+
 function loadPreset(id) {
   const query = catalog.find((q) => q.id === id);
   if (!query) return;
@@ -283,6 +305,8 @@ function loadPreset(id) {
   $("#custom-preset").value = id;
   saveDrafts();
 }
+
+// GET state and jobs; keep polling every second while a job runs.
 async function refresh() {
   const [state, history] = await Promise.all([api("state"), api("jobs")]);
   renderState(state);
@@ -301,6 +325,8 @@ async function refresh() {
   if (state.busy || selectedJob?.status === "running")
     timer = setTimeout(() => guard(refresh)(), 1000);
 }
+
+// POST jobs starts a job; its details then appear below the forms.
 async function start(request) {
   busy(true);
   try {
@@ -318,9 +344,12 @@ async function start(request) {
     throw error;
   }
 }
+
 function formValues(form) {
   return Object.fromEntries(new FormData(form));
 }
+
+// Fixture batch: append generated captures to the selected databases.
 $("#fixture-form").addEventListener(
   "submit",
   guard(async (event) => {
@@ -334,6 +363,8 @@ $("#fixture-form").addEventListener(
     });
   }),
 );
+
+// k6 suite: the server runs benchmarks/workload.js with these settings.
 $("#suite-form").addEventListener(
   "submit",
   guard(async (event) => {
@@ -349,6 +380,8 @@ $("#suite-form").addEventListener(
     });
   }),
 );
+
+// Index and reset buttons act on the database chosen next to them.
 $("#index-on").onclick = guard(() =>
   start({ action: "indexes", target: $("#index-target").value, enabled: true }),
 );
@@ -371,6 +404,8 @@ $("#reset-lab").onclick = guard(async () => {
       confirm: "RESET BENCHMARK DATA",
     });
 });
+
+// Run the editors' contents; writes are discarded unless the user confirms.
 async function custom(target) {
   const commit = $("#custom-commit").checked;
   if (
@@ -395,6 +430,8 @@ document
   .forEach(
     (button) => (button.onclick = guard(() => custom(button.dataset.custom))),
   );
+
+// Ctrl/Cmd+Enter runs the focused editor against its own database.
 for (const [id, target] of [
   ["sql", "sqlite"],
   ["mongo", "mongo_embedded"],
@@ -412,6 +449,8 @@ for (const [id, target] of [
   );
 }
 $("#load-preset").onclick = () => loadPreset($("#custom-preset").value);
+
+// Preset cards either load into the editors or run directly on one database.
 $("#query-presets").onclick = guard(async (event) => {
   const button = event.target.closest("button");
   if (!button) return;
@@ -438,6 +477,8 @@ $("#query-presets").onclick = guard(async (event) => {
     });
   }
 });
+
+// GET jobs/<id> shows an earlier job.
 $("#lab-history").onclick = guard(async (event) => {
   const button = event.target.closest("[data-job]");
   if (!button) return;
@@ -450,6 +491,8 @@ $("#lab-job-result").onchange = (event) => {
   renderJob(selectedJob);
 };
 $("#refresh-lab").onclick = guard(refresh);
+
+// Export the whole job history, including raw samples, as JSON.
 $("#download-history").onclick = guard(async () => {
   const history = await api("jobs");
   const url = URL.createObjectURL(
@@ -464,6 +507,8 @@ $("#download-history").onclick = guard(async () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+
+// Startup: GET catalog for the presets, restore drafts, then load the state.
 guard(async () => {
   catalog = (await api("catalog")).queries;
   renderQueries();

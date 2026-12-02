@@ -1,4 +1,9 @@
-"""Persistent workbench fixtures and disposable copies, separate from demo data."""
+"""Persistent workbench fixtures and disposable copies, separate from demo data.
+
+Fixtures live in .runtime/workbench/fixtures.sqlite and the pokelab_lab_<variant>
+Mongo databases. Fixtures.copy gives unconfirmed writes a throwaway clone, because
+standalone MongoDB has no multi-document transaction to roll back.
+"""
 
 from contextlib import contextmanager
 from pathlib import Path
@@ -18,6 +23,7 @@ from .stores import (
 
 
 def index_enabled(store):
+    """Tell whether the optional region/level/id index exists."""
     if store.name == "sqlite":
         return bool(
             store.connection.execute(
@@ -29,6 +35,7 @@ def index_enabled(store):
 
 
 def set_index(store, enabled):
+    """Create or drop the optional index; the workbench toggles it per suite phase."""
     if store.name == "sqlite":
         store.connection.execute(
             "CREATE INDEX IF NOT EXISTS region_level_id ON captures(region,level DESC,id ASC)"
@@ -43,6 +50,7 @@ def set_index(store, enabled):
 
 
 def clear(store):
+    """Delete all fixture data but keep tables, collections and indexes."""
     if store.name == "sqlite":
         with store.connection:
             for table in ("capture_moves", "captures", "species", "moves"):
@@ -53,6 +61,7 @@ def clear(store):
 
 
 def maximum_id(store):
+    """Return the highest capture ID, so new batches continue after it."""
     if store.name == "sqlite":
         return store.connection.execute(
             "SELECT COALESCE(MAX(id),0) FROM captures"
@@ -62,6 +71,8 @@ def maximum_id(store):
 
 
 class Fixtures:
+    """Open the workbench's fixture stores and clone them for isolated writes."""
+
     def __init__(self, root, namespace="pokelab_lab"):
         if not re.fullmatch(r"pokelab_[a-z0-9_]{1,35}", namespace):
             raise ValueError("Invalid benchmark namespace")
@@ -79,6 +90,7 @@ class Fixtures:
 
     @contextmanager
     def open(self, target):
+        """Yield the persistent fixture store, creating its schema on first use."""
         if target not in VARIANTS:
             raise ValueError("Unknown target")
         store = (
@@ -131,6 +143,7 @@ class Fixtures:
                     self.get_client().drop_database(name)
 
     def state(self):
+        """Report counts, index state and reachability of every fixture store."""
         result = {}
         for target in VARIANTS:
             try:

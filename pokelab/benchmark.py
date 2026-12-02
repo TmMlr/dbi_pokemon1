@@ -1,4 +1,11 @@
-"""Sequential, verified CRUD experiment; timing includes complete DTO materialization."""
+"""Sequential, verified CRUD experiment; timing includes complete DTO materialization.
+
+This is the mandatory benchmark (insert, four finds, aggregate, two updates, delete)
+behind `just bench`, `just bench-full` and the dashboard's run button. Every timed
+result is checked against an independent expectation from domain.py, so a fast but
+wrong variant fails instead of winning. scripts/embed_results.py puts the saved
+results into the slides.
+"""
 
 import argparse
 from copy import deepcopy
@@ -35,6 +42,7 @@ OPERATIONS = (
 
 
 def fingerprint(value, ordered=False):
+    """Hash a result; unordered results are sorted first so only content counts."""
     if isinstance(value, list) and value and not ordered:
         value = sorted(value, key=lambda x: x.get("id", x.get("type", "")))
     return hashlib.sha256(
@@ -86,6 +94,7 @@ def schema_checks(store, sample):
 
 
 def summarize(rows):
+    """Aggregate the timings per size, variant and operation (median, p95 by nearest rank)."""
     summary = []
     keys = sorted({(r["size"], r["variant"], r["operation"]) for r in rows})
     for size, variant, operation in keys:
@@ -110,6 +119,7 @@ def summarize(rows):
 
 
 def expected_results(records):
+    """Compute every operation's correct result in Python, independent of the stores."""
     selected = [r for r in records if matches(r)]
     projected = [project(r) for r in selected]
     return {
@@ -126,6 +136,7 @@ def expected_results(records):
 
 
 def expected_state(records, operation):
+    """Return the collection contents a store must hold after the given mutation."""
     state = deepcopy(records)
     for record in state:
         record["favorite"] = matches(record)
@@ -136,6 +147,7 @@ def expected_state(records, operation):
 
 
 def store_operations(store, records):
+    """Map each operation name to the store call it times, in execution order."""
     return {
         "insert": lambda: store.insert(records),
         "find_all": lambda: store.find(),
@@ -153,8 +165,10 @@ def measure_variant(store, records, expected_hashes, plans):
     """Run all operations on one fresh store; yield (operation, ms, value, digest)."""
     store.reset()
     for operation, action in store_operations(store, records).items():
+        # One untimed warm-up run per read, so all variants are measured with warm caches.
         if operation.startswith("find") or operation == "aggregate":
             action()
+        # Only the operation itself is timed; verification below is not.
         started = perf_counter_ns()
         value = action()
         elapsed = (perf_counter_ns() - started) / 1_000_000
@@ -176,6 +190,7 @@ def measure_variant(store, records, expected_hashes, plans):
 def run(
     sizes=(100, 1000, 100000), repeats=3, variants=VARIANTS, seed=42, progress=None
 ):
+    """Benchmark every variant at every size; return rows, summary, plans and environment."""
     if not sizes or any(type(n) is not int or not 10 <= n <= 100000 for n in sizes):
         raise ValueError("sizes must be between 10 and 100000")
     if type(repeats) is not int or not 1 <= repeats <= 20:
@@ -234,11 +249,13 @@ def run(
                 }
                 for repetition in range(repeats):
                     order = variants.copy()
+                    # A reproducible shuffle per repetition spreads warm-up and drift over all variants.
                     random.Random(seed + size + repetition).shuffle(order)
                     result["execution_order"].append(
                         {"size": size, "repetition": repetition + 1, "variants": order}
                     )
                     for variant in order:
+                        # Every run gets a fresh, uniquely named database that is dropped afterwards.
                         database = "pokelab_bench_" + uuid.uuid4().hex
                         store = (
                             SQLiteStore(Path(temp) / (database + ".sqlite"))
@@ -303,6 +320,7 @@ def run(
 
 
 def save(result, destination):
+    """Write the result as JSON plus a CSV of the raw rows next to it."""
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(".tmp")

@@ -1,4 +1,10 @@
-"""Restricted Mongo literal parser and native SQL execution; never eval JavaScript."""
+"""Restricted Mongo literal parser and native SQL execution; never eval JavaScript.
+
+Runs the workbench's presets and editor contents. Mongo shell syntax such as
+`db.captures.find({...}).sort({...})` is tokenized, parsed into Python literals and
+mapped to PyMongo calls. SQL runs as written under an SQLite authorizer that only
+permits reads and DML on the project tables.
+"""
 
 import ast
 from datetime import datetime
@@ -26,6 +32,8 @@ TOKEN = re.compile(
 
 
 class Parser:
+    """Parse one `db.<collection>.<method>(...)` expression without executing code."""
+
     def __init__(self, source):
         if not isinstance(source, str) or not 1 <= len(source.strip()) <= 20000:
             raise ValueError("Mongo-Ausdruck: 1–20.000 Zeichen erforderlich.")
@@ -55,6 +63,7 @@ class Parser:
         return kind, value
 
     def literal(self, depth=0):
+        """Parse one JSON-like value, including unquoted keys and Date/ObjectId."""
         if depth > 30:
             raise ValueError("Ausdruck zu tief verschachtelt.")
         kind, value = self.pop()
@@ -118,6 +127,7 @@ class Parser:
         return args
 
     def parse(self):
+        """Return collection, method, arguments and cursor chain of the expression."""
         self.pop("db")
         self.pop(".")
         _, collection = self.pop()
@@ -155,6 +165,7 @@ class Parser:
 
 
 def validate_literals(value):
+    """Reject operators that run server-side code or write outside the project."""
     if isinstance(value, dict):
         for key, child in value.items():
             if key in {
@@ -177,6 +188,7 @@ def validate_literals(value):
 
 
 def consume(cursor, preview_limit=25):
+    """Read the whole cursor so timing covers all rows; keep only a short preview."""
     count, preview = 0, []
     for row in cursor:
         count += 1
@@ -186,6 +198,7 @@ def consume(cursor, preview_limit=25):
 
 
 def execute_sql(store, source, preview_limit=25):
+    """Run one SQL statement in its own transaction under a restrictive authorizer."""
     if not isinstance(source, str) or not 1 <= len(source.strip()) <= 20000:
         raise ValueError("SQL: 1–20.000 Zeichen erforderlich.")
     connection = store.connection
@@ -221,6 +234,7 @@ def execute_sql(store, source, preview_limit=25):
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
 
+    # The progress handler aborts statements that run longer than two minutes.
     deadline = monotonic() + 120
     connection.execute("BEGIN")
     connection.set_authorizer(authorize)
@@ -236,6 +250,7 @@ def execute_sql(store, source, preview_limit=25):
                 "modified": max(0, cursor.rowcount),
             }
         )
+        # COMMIT and ROLLBACK are authorized statements too, so lift the authorizer first.
         connection.set_authorizer(None)
         connection.commit()
         return result
@@ -249,6 +264,7 @@ def execute_sql(store, source, preview_limit=25):
 
 
 def execute_mongo(store, query, preview_limit=25):
+    """Execute a parsed Mongo expression with PyMongo and summarize its result."""
     collection = store.db[query["collection"]]
     method, args = query["method"], query["args"]
     if method == "find":

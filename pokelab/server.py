@@ -1,4 +1,11 @@
-"""Loopback-only teaching dashboard; not a production multi-user web service."""
+"""Loopback-only teaching dashboard; not a production multi-user web service.
+
+Routes, dispatched in Handler.dispatch:
+- /, /benchmark, /slides and web/*: static files
+- /api/captures: CRUD on the demo collection for the dashboard (web/app.js)
+- /api/benchmark: the mandatory benchmark from benchmark.py, run in a thread
+- /api/benchmark/*: the workbench in bench_service.py (web/benchmark.js and k6)
+"""
 
 import argparse
 from copy import deepcopy
@@ -14,6 +21,8 @@ from .stores import MongoStore, SQLiteStore, VARIANTS, mongo_client
 from .bench_service import Workbench, BenchError, safe_json
 from .bench_queries import QUERIES
 
+# DEMO_LOCK serializes dashboard CRUD. BENCH_GATE is held by any running benchmark
+# or workbench job and blocks dashboard writes meanwhile.
 DEMO_LOCK = threading.RLock()
 JOB_LOCK = threading.Lock()
 JOB = {"status": "idle"}
@@ -31,6 +40,7 @@ def get_client():
 
 
 def demo_store(variant):
+    """Open the dashboard's store for a variant, seeding 24 captures on first use."""
     if variant not in VARIANTS:
         raise ValueError("Unbekannte Variante.")
     if variant == "sqlite":
@@ -45,6 +55,7 @@ def demo_store(variant):
 
 
 def next_id(store, count=1):
+    """Reserve count consecutive capture IDs and return the first."""
     if store.name == "sqlite":
         # All dashboard mutations run under DEMO_LOCK.
         return store.connection.execute(
@@ -52,6 +63,8 @@ def next_id(store, count=1):
         ).fetchone()[0]
     from pymongo import ReturnDocument
 
+    # A counter document hands out IDs atomically; $max first catches up with
+    # captures inserted by other means, such as the initial seed.
     maximum = store.collection.find_one(sort=[("_id", -1)])
     store.db.counters.update_one(
         {"_id": "capture"},
@@ -67,6 +80,8 @@ def next_id(store, count=1):
 
 
 def run_job(options):
+    """Run the mandatory benchmark in the background and release BENCH_GATE afterwards."""
+
     def progress(event):
         with JOB_LOCK:
             JOB["progress"] = event
@@ -117,6 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch("DELETE")
 
     def dispatch(self, method):
+        """Route a request; every error becomes a JSON response with a fitting status."""
         mutation_guard = False
         try:
             parsed = urlparse(self.path)
@@ -150,6 +166,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/benchmark" and method in ("GET", "POST"):
                 return self.handle_benchmark(method, payload)
             if path == "/api/captures" or path.startswith("/api/captures/"):
+                # Writes take BENCH_GATE so they cannot change data under a running benchmark.
                 if method != "GET":
                     mutation_guard = BENCH_GATE.acquire(blocking=False)
                     if not mutation_guard:
@@ -185,6 +202,9 @@ class Handler(BaseHTTPRequestHandler):
                 BENCH_GATE.release()
 
     def read_request(self, method):
+        """Check host, origin and body; return the JSON payload or None after an error reply."""
+        # Host and Origin checks stop DNS rebinding and cross-site requests from
+        # reaching the loopback server.
         allowed = {
             f"127.0.0.1:{self.server.server_port}",
             f"localhost:{self.server.server_port}",
@@ -207,6 +227,7 @@ class Handler(BaseHTTPRequestHandler):
         return payload
 
     def handle_workbench(self, method, path, payload):
+        """Serve the workbench API; /sample is called by k6, the rest by web/benchmark.js."""
         if method == "GET" and path == "/api/benchmark/catalog":
             return self.send_json({"queries": QUERIES, "variants": VARIANTS})
         if method == "GET" and path == "/api/benchmark/state":
@@ -224,6 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"error": "Benchmark-Route nicht gefunden."}, 404)
 
     def handle_benchmark(self, method, payload):
+        """GET polls the mandatory benchmark's progress; POST starts it."""
         if method == "GET":
             with JOB_LOCK:
                 snapshot = deepcopy(JOB)
@@ -253,6 +275,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_json({"status": "running"}, 202)
 
     def handle_captures(self, method, path, query, payload):
+        """Dashboard CRUD on the demo store of the variant chosen in the UI."""
         variant = query.get("variant", ["mongo_embedded"])[0]
         with DEMO_LOCK:
             store = demo_store(variant)
@@ -298,6 +321,7 @@ class Handler(BaseHTTPRequestHandler):
                 store.close()
 
     def serve_static(self, path):
+        """Serve a file from web/ or the latest results; return False if none matches."""
         mapping = {
             "/": ROOT / "web/index.html",
             "/benchmark": ROOT / "web/benchmark.html",

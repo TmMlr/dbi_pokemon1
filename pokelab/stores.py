@@ -1,10 +1,17 @@
-"""Adapters return the same frontend DTO, including nested species and moves."""
+"""Storage adapters for the five benchmark variants.
+
+SQLiteStore and MongoStore expose the same methods and return the same frontend DTO:
+a capture with nested species and moves. benchmark.py times these methods, server.py
+uses them for the dashboard CRUD and bench_fixtures.py for the workbench fixtures.
+The workbench's native editor queries live in bench_queries.py instead.
+"""
 
 from pathlib import Path
 import sqlite3
 
 from .domain import SPECIES, MOVES, REGIONS
 
+# The benchmark's filter, projection and index exist once for every variant.
 FILTER = {"region": "Kanto", "level": {"$gte": 50}}
 SQL_FILTER = "region='Kanto' AND level>=50"
 PROJECTION = {"_id": 0, "id": 1, "nickname": 1, "level": 1, "region": 1}
@@ -21,6 +28,8 @@ SPECIES_LOOKUP = [
     },
     {"$unwind": "$species"},
 ]
+# sqlite is relational; the Mongo variants embed species and moves, except
+# mongo_referenced, which stores IDs and joins them back with $lookup.
 VARIANTS = (
     "sqlite",
     "mongo_embedded",
@@ -31,6 +40,7 @@ VARIANTS = (
 
 
 def embedded_schema():
+    """Return the $jsonSchema validator that the mongo_schema variant enforces."""
     integer = {"bsonType": "int"}
 
     def obj(properties):
@@ -68,16 +78,20 @@ def embedded_schema():
 
 
 class SQLiteStore:
+    """Normalized schema from schema.sql, running in-process with full durability."""
+
     name = "sqlite"
 
     def __init__(self, path):
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
+        # WAL with synchronous=FULL fsyncs every commit, matching Mongo's j=true.
         self.connection.execute("PRAGMA foreign_keys=ON")
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")
 
     def has_schema(self):
+        """Tell whether the captures table exists, so callers can seed it once."""
         return bool(
             self.connection.execute(
                 "SELECT 1 FROM sqlite_master WHERE name='captures'"
@@ -197,6 +211,7 @@ class SQLiteStore:
             ).rowcount
 
     def replace(self, record):
+        """Overwrite one capture and its move links; favorite/reviewed stay unchanged."""
         with self.connection:
             self.connection.execute(
                 "UPDATE captures SET nickname=?,level=?,region=?,shiny=?,species_id=? WHERE id=?",
@@ -234,6 +249,7 @@ class SQLiteStore:
         return self.connection.execute("SELECT COUNT(*) FROM captures").fetchone()[0]
 
     def explain(self):
+        """Return the query plan of the sorted, filtered read, recorded per benchmark size."""
         return [
             dict(r)
             for r in self.connection.execute(
@@ -247,6 +263,8 @@ class SQLiteStore:
 
 
 class MongoStore:
+    """One capture per document in a single collection, written with j=true."""
+
     def __init__(self, client, database, variant="mongo_embedded"):
         if variant not in VARIANTS[1:]:
             raise ValueError("Unknown Mongo variant")
@@ -258,9 +276,11 @@ class MongoStore:
         self.referenced = variant == "mongo_referenced"
 
     def has_schema(self):
+        """Tell whether the captures collection exists, so callers can seed it once."""
         return "captures" in self.db.list_collection_names()
 
     def reset(self):
+        """Recreate the collections with this variant's validator or extra index."""
         for name in ("captures", "species", "moves"):
             self.db.drop_collection(name)
         options = {}
@@ -278,6 +298,7 @@ class MongoStore:
         if self.referenced:
             from pymongo import ReplaceOne
 
+            # Referenced captures point at catalog documents, so those must exist first.
             for name, catalog in (("species", SPECIES), ("moves", MOVES)):
                 self.db[name].bulk_write(
                     [
@@ -285,12 +306,14 @@ class MongoStore:
                         for r in catalog
                     ]
                 )
+        # Batches of 1,000 bound the size of each insert_many request.
         for start in range(0, len(records), 1000):
             batch = [self.to_document(r) for r in records[start : start + 1000]]
             self.collection.insert_many(batch, ordered=True)
         return len(records)
 
     def to_document(self, record):
+        """Map a DTO to the stored document; referenced captures keep only IDs."""
         doc = {"_id": record["id"], **record}
         if self.referenced:
             doc["species_id"] = doc.pop("species")["id"]
@@ -309,6 +332,8 @@ class MongoStore:
         query = dict(FILTER) if filtered else {}
         if identifier is not None:
             query["_id"] = identifier
+        # Embedded documents already are DTOs; referenced ones need $lookup unless
+        # the projection drops species and moves anyway.
         if not self.referenced or projection:
             cursor = self.collection.find(
                 query, PROJECTION if projection else {"_id": 0}
@@ -397,6 +422,7 @@ class MongoStore:
 
 
 def mongo_client(uri=None):
+    """Connect to MONGO_URI and fail within seconds if MongoDB is not running."""
     import os
     from pymongo import MongoClient
 
