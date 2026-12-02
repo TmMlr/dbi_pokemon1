@@ -17,6 +17,9 @@ SQL_FILTER = "region='Kanto' AND level>=50"
 PROJECTION = {"_id": 0, "id": 1, "nickname": 1, "level": 1, "region": 1}
 INDEX_NAME = "region_level_id"
 INDEX_KEYS = [("region", 1), ("level", -1), ("id", 1)]
+SQL_INDEX = (
+    "CREATE INDEX IF NOT EXISTS region_level_id ON captures(region,level DESC,id ASC)"
+)
 SPECIES_LOOKUP = [
     {
         "$lookup": {

@@ -103,7 +103,9 @@ function renderResults() {
       .map((r) => `${names[r.variant]}: ${format(r.median_ms)} Millisekunden`)
       .join("; ") || "Noch keine Messung",
   );
-  // Each row marks its fastest variant and shows the others as a factor of it.
+  // Each row marks its fastest variant and shows the others as a factor of it;
+  // --heat scales that factor logarithmically up to 100× for the heatmap.
+  const heat = (ratio) => Math.min(Math.log10(ratio) / 2, 1).toFixed(3);
   $("#result-table").innerHTML = Object.entries(operations)
     .map(([op, label]) => {
       const cells = variants.map((v) =>
@@ -117,13 +119,28 @@ function renderResults() {
           !r
             ? "<td>—</td>"
             : r.median_ms === best
-              ? `<td class="best">${format(r.median_ms)}</td>`
-              : `<td>${format(r.median_ms)}<small>×${format(r.median_ms / best)}</small></td>`,
+              ? `<td class="best" style="--heat:0">${format(r.median_ms)}</td>`
+              : `<td style="--heat:${heat(r.median_ms / best)}">${format(r.median_ms)}<small>×${format(r.median_ms / best)}</small></td>`,
         )
         .join("")}</tr>`;
     })
     .join("");
+  renderQuery(operation);
 }
+function renderQuery(operation) {
+  const query = models?.queries[operation];
+  $("#query-title").textContent = operations[operation];
+  for (const model of ["postgres", "embedded", "referenced"])
+    $("#query-" + model).textContent = query ? query[model] : "…";
+}
+document.querySelectorAll("[data-mode]").forEach((button) =>
+  button.addEventListener("click", () => {
+    document
+      .querySelectorAll("[data-mode]")
+      .forEach((b) => b.classList.toggle("active", b === button));
+    $(".matrix").classList.toggle("heat", button.dataset.mode === "heat");
+  }),
+);
 $("#result-table").addEventListener("click", (event) => {
   const row = event.target.closest("tr[data-operation]");
   if (!row) return;
@@ -213,7 +230,7 @@ async function showView(view) {
     .querySelectorAll("[data-view]")
     .forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   if (view === "collection") await loadCollection();
-  if (view === "models") await loadModels();
+  if (view === "models") renderModels();
 }
 document.querySelectorAll("[data-view]").forEach((button) =>
   button.addEventListener(
@@ -225,23 +242,162 @@ document.querySelectorAll("[data-view]").forEach((button) =>
   ),
 );
 
-// GET /api/models returns the DDL, example documents, index and validator.
-async function loadModels() {
-  const models = await api("/api/models");
-  const json = (value) => JSON.stringify(value, null, 2);
+// GET /api/models returns the DDL, one generated capture in every storage
+// form, the validator, the index and the benchmark's query texts.
+let models;
+
+// Renders a value as indented JSON with highlighted keys and literals.
+function jsonHTML(value, indent = "") {
+  const inner = indent + "  ";
+  if (Array.isArray(value))
+    return value.every((v) => typeof v !== "object")
+      ? `[${value.map((v) => jsonHTML(v)).join(", ")}]`
+      : `[\n${value.map((v) => inner + jsonHTML(v, inner)).join(",\n")}\n${indent}]`;
+  // Flat objects such as a move fit on one line.
+  if (
+    value &&
+    typeof value === "object" &&
+    Object.values(value).every((v) => typeof v !== "object") &&
+    Object.keys(value).length <= 4
+  )
+    return `{ ${Object.entries(value)
+      .map(
+        ([k, v]) => `<span class="k">"${escapeHTML(k)}"</span>: ${jsonHTML(v)}`,
+      )
+      .join(", ")} }`;
+  if (value && typeof value === "object")
+    return `{\n${Object.entries(value)
+      .map(
+        ([k, v]) =>
+          `${inner}<span class="k">"${escapeHTML(k)}"</span>: ${jsonHTML(v, inner)}`,
+      )
+      .join(",\n")}\n${indent}}`;
+  return `<span class="${typeof value}">${escapeHTML(JSON.stringify(value))}</span>`;
+}
+const pick = (object, keys) =>
+  Object.fromEntries(
+    keys.filter((k) => k in object).map((k) => [k, object[k]]),
+  );
+
+// One table rendered with its column names from schema.sql; a single wide
+// row is shown transposed so it fits next to the documents.
+function sqlTable(name, rows) {
+  const columns = models.tables[name].map((c) => c.name);
+  if (rows.length === 1 && columns.length > 4)
+    return `<div class="mini"><code>${name} · 1 Zeile</code><table class="transposed"><tbody>${columns
+      .map((c) => `<tr><th>${c}</th><td>${escapeHTML(rows[0][c])}</td></tr>`)
+      .join("")}</tbody></table></div>`;
+  return `<div class="mini"><code>${name}</code><table><thead><tr>${columns
+    .map((c) => `<th>${c}</th>`)
+    .join("")}</tr></thead><tbody>${rows
+    .map(
+      (row) =>
+        `<tr>${columns.map((c) => `<td>${escapeHTML(row[c])}</td>`).join("")}</tr>`,
+    )
+    .join("")}</tbody></table></div>`;
+}
+const doc = (label, value) =>
+  `<div class="doc"><code>${label}</code><pre>${jsonHTML(value)}</pre></div>`;
+
+function renderModels() {
+  const { record, embedded, referenced } = models;
+  const scalars = Object.keys(embedded).filter(
+    (k) => typeof embedded[k] !== "object",
+  );
+  const rows = [
+    {
+      title: "Fang",
+      note: "1 Zeile · Felder des Fang-Dokuments · Felder des Fang-Dokuments",
+      postgres: sqlTable("captures", [
+        { ...record, species_id: record.species.id },
+      ]),
+      embedded: doc("captures", pick(embedded, scalars)),
+      referenced: doc("captures", pick(referenced, scalars)),
+    },
+    {
+      title: "Spezies",
+      note: "Fremdschlüssel · Kopie in jedem Fang · ID plus eigene Collection",
+      postgres: sqlTable("species", [record.species]),
+      embedded: doc("captures", { species: embedded.species }),
+      referenced:
+        doc("captures", { species_id: referenced.species_id }) +
+        doc("species", models.speciesDocument),
+    },
+    {
+      title: "Attacken",
+      note: "4 Zeilen · 4 eingebettete Objekte · 4 Dokumente",
+      postgres: sqlTable("moves", record.moves),
+      embedded: doc("captures", { moves: embedded.moves }),
+      referenced: doc("moves", models.moveDocuments),
+    },
+    {
+      title: "m:n-Beziehung",
+      note: "Verknüpfungstabelle · Array im Dokument · Array mit IDs",
+      postgres: sqlTable(
+        "capture_moves",
+        record.moves.map((m) => ({ capture_id: record.id, move_id: m.id })),
+      ),
+      embedded:
+        '<p class="map-note">Keine eigene Struktur: das Array <code>moves</code> oben ersetzt die Verknüpfungstabelle.</p>',
+      referenced: doc("captures", { move_ids: referenced.move_ids }),
+    },
+  ];
+  $("#model-map").innerHTML = rows
+    .map(
+      (row) =>
+        `<div class="map-row"><div class="map-title"><h3>${row.title}</h3><p>${row.note}</p></div><div data-model="PostgreSQL">${row.postgres}</div><div data-model="MongoDB Embedded">${row.embedded}</div><div data-model="MongoDB Referenced">${row.referenced}</div></div>`,
+    )
+    .join("");
+
+  // Rules: each validator property next to the column(s) that hold it in SQL.
+  const column = (table, name) => {
+    const c = models.tables[table].find((c) => c.name === name);
+    return `<code>${table}.${name}</code> ${c.type} ${escapeHTML(c.constraints)}`;
+  };
+  const sqlFor = {
+    _id: "– (Primärschlüssel ist <code>id</code>)",
+    species:
+      column("captures", "species_id") +
+      "<br>" +
+      ["id", "name", "type"].map((n) => column("species", n)).join("<br>"),
+    moves:
+      ["capture_id", "move_id"]
+        .map((n) => column("capture_moves", n))
+        .join("<br>") +
+      "<br>" +
+      ["id", "name", "power"].map((n) => column("moves", n)).join("<br>"),
+  };
+  const rule = (p) => {
+    if (p.enum) return "enum " + p.enum.join(", ");
+    const parts = [p.bsonType];
+    if ("minimum" in p) parts.push(`${p.minimum}–${p.maximum ?? "∞"}`);
+    if ("minLength" in p) parts.push(`Länge ${p.minLength}–${p.maxLength}`);
+    if ("minItems" in p) parts.push(`${p.minItems}–${p.maxItems} Einträge`);
+    const object = p.items || p;
+    if (object.properties)
+      parts.push(
+        "mit " +
+          Object.entries(object.properties)
+            .map(([k, v]) => `${k}: ${rule(v)}`)
+            .join(", "),
+      );
+    return parts.join(", ");
+  };
+  $("#model-rules").innerHTML = Object.entries(models.jsonSchema.properties)
+    .map(
+      ([name, p]) =>
+        `<tr><th><code>${name}</code></th><td>${sqlFor[name] || column("captures", name)}</td><td>${escapeHTML(rule(p))}, Pflichtfeld</td></tr>`,
+    )
+    .join("");
+
+  $("#index-postgres").textContent =
+    models.index.sql.replace(" ON ", "\n  ON ") + ";";
+  $("#index-mongo").textContent =
+    `db.captures.createIndex(\n  ${JSON.stringify(models.index.keys)},\n  {name: "${models.index.name}"}\n)`;
   $("#model-sql").textContent = models.sql;
-  $("#model-embedded").textContent = json(models.embedded);
-  $("#model-referenced").textContent =
-    "// captures\n" +
-    json(models.referenced) +
-    "\n// species\n" +
-    json(models.species);
-  $("#model-index").textContent =
-    "// MongoDB + Index\ndb.captures.createIndex(\n  " +
-    JSON.stringify(models.index) +
-    ',\n  { name: "region_level_id" },\n)\n\n-- PostgreSQL, im Labor schaltbar\n' +
-    "CREATE INDEX region_level_id\n  ON captures(region, level DESC, id ASC);";
-  $("#model-schema").textContent = json(models.jsonSchema);
+  $("#model-schema").textContent = JSON.stringify(models.jsonSchema, null, 2);
+  $("#model-embedded").textContent = JSON.stringify(embedded, null, 2);
+  $("#model-referenced").textContent = JSON.stringify(referenced, null, 2);
 }
 
 // Capture collection: one card per Pokémon, colored by species type.
@@ -406,6 +562,7 @@ async function init() {
         `<option value="${m.id}">${escapeHTML(m.name)} · ${m.power}</option>`,
     )
     .join("");
+  models = await api("/api/models");
   await loadResults();
   await poll();
   const view = location.hash.slice(1);

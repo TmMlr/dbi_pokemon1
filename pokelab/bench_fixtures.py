@@ -13,6 +13,7 @@ import threading
 import uuid
 
 from .stores import (
+    SQL_INDEX,
     INDEX_KEYS,
     INDEX_NAME,
     MongoStore,
@@ -38,9 +39,7 @@ def set_index(store, enabled):
     """Create or drop the optional index; the workbench toggles it per suite phase."""
     if store.name == "postgres":
         store.connection.execute(
-            "CREATE INDEX IF NOT EXISTS region_level_id ON captures(region,level DESC,id ASC)"
-            if enabled
-            else "DROP INDEX IF EXISTS region_level_id"
+            SQL_INDEX if enabled else "DROP INDEX IF EXISTS region_level_id"
         )
     elif enabled:
         store.collection.create_index(INDEX_KEYS, name=INDEX_NAME)

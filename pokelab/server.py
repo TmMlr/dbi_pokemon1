@@ -17,15 +17,8 @@ from urllib.parse import parse_qs, urlparse
 
 from .benchmark import OPERATIONS, ROOT, run, save
 from .domain import SPECIES, MOVES, REGIONS, generate, make_capture
-from .stores import (
-    INDEX_KEYS,
-    MongoStore,
-    PostgresStore,
-    VARIANTS,
-    embedded_schema,
-    mongo_client,
-    to_document,
-)
+from . import models
+from .stores import MongoStore, PostgresStore, VARIANTS, mongo_client
 from .bench_service import Workbench, BenchError, safe_json
 from .bench_queries import QUERIES
 
@@ -170,21 +163,7 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 )
             if path == "/api/models" and method == "GET":
-                # The dashboard's model view shows the definitions the stores really use.
-                record = generate(1)[0]
-                return self.send_json(
-                    {
-                        "sql": (ROOT / "pokelab/schema.sql").read_text(),
-                        "embedded": to_document(record),
-                        "referenced": to_document(record, referenced=True),
-                        "species": {
-                            "_id": record["species"]["id"],
-                            **record["species"],
-                        },
-                        "index": dict(INDEX_KEYS),
-                        "jsonSchema": embedded_schema(),
-                    }
-                )
+                return self.send_json(models.describe())
             if path == "/api/results" and method == "GET":
                 target = ROOT / "results" / "latest.json"
                 return self.send_json(

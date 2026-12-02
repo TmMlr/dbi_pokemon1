@@ -17,8 +17,7 @@
           Ergebnisse</button
         ><button class="nav-item" data-view="models">Datenmodelle</button
         ><button class="nav-item" data-view="collection">Sammlung</button
-        ><a class="nav-item" href="/benchmark">Labor</a
-        ><a class="nav-item" href="/slides">Folien</a>
+        ><a class="nav-item" href="/benchmark">Labor</a>
       </nav>
       <div class="engines">
         <span class="engine"
@@ -59,6 +58,11 @@
               <span class="fine"
                 >Grün: schnellste Variante · ×n: Faktor dazu</span
               >
+              <div class="segmented" role="group" aria-label="Darstellung">
+                <button type="button" class="active" data-mode="numbers">
+                  Zahlen</button
+                ><button type="button" data-mode="heat">Heatmap</button>
+              </div>
             </div>
             <div class="table-scroll">
               <table class="matrix">
@@ -109,6 +113,30 @@
             </p>
           </section>
         </div>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Abfrage: <span id="query-title">–</span></h2>
+            <span class="fine"
+              >So führt der Benchmark die gewählte Operation aus</span
+            >
+          </div>
+          <div class="query-columns">
+            <div>
+              <h3><i class="swatch sql"></i>PostgreSQL</h3>
+              <pre id="query-postgres">…</pre>
+            </div>
+            <div>
+              <h3>
+                <i class="swatch embedded"></i>Embedded, + Index, + Schema
+              </h3>
+              <pre id="query-embedded">…</pre>
+            </div>
+            <div>
+              <h3><i class="swatch referenced"></i>Referenced</h3>
+              <pre id="query-referenced">…</pre>
+            </div>
+          </div>
+        </section>
         <section class="panel run-panel">
           <div class="panel-head">
             <h2>Neuer Lauf</h2>
@@ -189,120 +217,81 @@
           <div>
             <h1>Datenmodelle</h1>
             <p class="meta">
-              Derselbe Fang in drei Speicherformen. Die Codeblöcke liefert
-              <code>/api/models</code> aus dem Code der Stores.
+              Fang Nr. 1 aus dem Seed 42, Tabelle für Tabelle so, wie ihn jede
+              Variante speichert.
             </p>
           </div>
         </div>
+        <section class="panel map">
+          <div class="map-head">
+            <span></span>
+            <h2><i class="swatch sql"></i>PostgreSQL</h2>
+            <h2><i class="swatch embedded"></i>MongoDB Embedded</h2>
+            <h2><i class="swatch referenced"></i>MongoDB Referenced</h2>
+          </div>
+          <div id="model-map"><p class="empty">Lade Modelle …</p></div>
+        </section>
         <section class="panel">
+          <div class="panel-head">
+            <h2>Regeln je Feld</h2>
+            <span class="fine"
+              >PostgreSQL prüft immer; MongoDB nur in der Variante +
+              Schema</span
+            >
+          </div>
           <div class="table-scroll">
-            <table class="compare">
+            <table class="rules">
               <thead>
                 <tr>
-                  <th></th>
+                  <th>Feld</th>
                   <th><i class="swatch sql"></i>PostgreSQL</th>
-                  <th><i class="swatch embedded"></i>MongoDB Embedded</th>
-                  <th><i class="swatch referenced"></i>MongoDB Referenced</th>
+                  <th><i class="swatch schema"></i>$jsonSchema</th>
                 </tr>
               </thead>
-              <tbody>
-                <tr>
-                  <th>Spezies und Attacken</th>
-                  <td>
-                    Tabellen <code>species</code>, <code>moves</code>; m:n über
-                    <code>capture_moves</code>
-                  </td>
-                  <td>Als Kopie im Fang-Dokument</td>
-                  <td>
-                    Collections <code>species</code>, <code>moves</code>; Fang
-                    speichert <code>species_id</code>, <code>move_ids</code>
-                  </td>
-                </tr>
-                <tr>
-                  <th>Ein Fang mit 4 Attacken</th>
-                  <td>1 Zeile + 4 Zeilen <code>capture_moves</code></td>
-                  <td>1 Dokument</td>
-                  <td>1 Dokument</td>
-                </tr>
-                <tr>
-                  <th>100.000 Fänge</th>
-                  <td>500.028 Zeilen</td>
-                  <td>100.000 Dokumente</td>
-                  <td>100.028 Dokumente</td>
-                </tr>
-                <tr>
-                  <th>Vollständigen Fang lesen</th>
-                  <td>
-                    <code>JOIN species</code>, zweite Abfrage auf
-                    <code>capture_moves</code> + <code>moves</code>
-                  </td>
-                  <td>Dokument direkt</td>
-                  <td>Zwei <code>$lookup</code>-Stufen</td>
-                </tr>
-                <tr>
-                  <th>Eine Spezies ändern</th>
-                  <td>1 Zeile</td>
-                  <td>Jeder Fang dieser Spezies</td>
-                  <td>1 Dokument</td>
-                </tr>
-                <tr>
-                  <th>Integrität</th>
-                  <td>
-                    Fremdschlüssel, <code>CHECK</code>, <code>NOT NULL</code>
-                  </td>
-                  <td>
-                    Keine; die Variante + Schema prüft per
-                    <code>$jsonSchema</code>
-                  </td>
-                  <td>Keine Fremdschlüssel</td>
-                </tr>
-                <tr>
-                  <th>Insert atomar</th>
-                  <td>Ganzer Insert in einer Transaktion</td>
-                  <td colspan="2">
-                    Pro Dokument; Batches zu 1.000 mit <code>w=1, j=true</code>
-                  </td>
-                </tr>
-              </tbody>
+              <tbody id="model-rules"></tbody>
             </table>
           </div>
-          <p class="fine">
-            In PokéLab sind Spezies und Attacken unveränderlich; die Zeile „Eine
-            Spezies ändern“ zeigt die Folge des Modells.
-          </p>
         </section>
-        <div class="model-grid">
-          <section class="panel code-panel">
-            <h2>
-              <i class="swatch sql"></i>PostgreSQL · <code>schema.sql</code>
-            </h2>
-            <pre id="model-sql">…</pre>
-          </section>
-          <section class="panel code-panel">
-            <h2>
-              <i class="swatch embedded"></i>Embedded · <code>captures</code>
-            </h2>
-            <pre id="model-embedded">…</pre>
-          </section>
-          <section class="panel code-panel">
-            <h2>
-              <i class="swatch referenced"></i>Referenced ·
-              <code>captures</code>,
-              <code>species</code>
-            </h2>
-            <pre id="model-referenced">…</pre>
-          </section>
-          <section class="panel code-panel">
-            <h2>
-              <i class="swatch schema"></i>+ Schema · <code>$jsonSchema</code>
-            </h2>
-            <pre id="model-schema">…</pre>
-          </section>
-          <section class="panel code-panel wide-panel">
-            <h2><i class="swatch indexed"></i>+ Index</h2>
-            <pre id="model-index">…</pre>
-          </section>
-        </div>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Zusatzindex</h2>
+            <span class="fine"
+              >MongoDB + Index hat ihn immer, PostgreSQL im Labor
+              schaltbar</span
+            >
+          </div>
+          <div class="query-columns two">
+            <div>
+              <h3><i class="swatch sql"></i>PostgreSQL</h3>
+              <pre id="index-postgres">…</pre>
+            </div>
+            <div>
+              <h3><i class="swatch indexed"></i>MongoDB + Index</h3>
+              <pre id="index-mongo">…</pre>
+            </div>
+          </div>
+        </section>
+        <details class="panel source">
+          <summary>Quelltext</summary>
+          <div class="model-grid">
+            <div>
+              <h3><code>schema.sql</code></h3>
+              <pre id="model-sql">…</pre>
+            </div>
+            <div>
+              <h3><code>$jsonSchema</code></h3>
+              <pre id="model-schema">…</pre>
+            </div>
+            <div>
+              <h3>Embedded-Dokument</h3>
+              <pre id="model-embedded">…</pre>
+            </div>
+            <div>
+              <h3>Referenced-Dokument</h3>
+              <pre id="model-referenced">…</pre>
+            </div>
+          </div>
+        </details>
       </section>
       <section id="collection" class="view" hidden>
         <div class="page-head">
