@@ -45,7 +45,8 @@ def main():
             timeout=60000,
         )
         assert page.locator("#measurement-count").inner_text() == "45"
-        assert page.locator("#run-select").input_value().startswith("local-")
+        local_run = page.locator("#run-select").input_value()
+        assert local_run.startswith("local-")
         assert page.locator("#run-select option").first.get_attribute("value") in (
             "reference",
             "latest",
@@ -157,6 +158,9 @@ def main():
             )
         )
         browser.close()
+        # Keep the check's one-size run out of the dashboard's run list.
+        for suffix in (".json", ".csv"):
+            (ROOT / "results" / (local_run + suffix)).unlink(missing_ok=True)
         print("Browser acceptance checks passed. Artifacts:", OUTPUT)
 
 
