@@ -57,11 +57,11 @@ class BattleLogicTests(unittest.TestCase):
         self.assertLessEqual(set(TYPE_OPERATIONS.values()), set(OPERATIONS))
 
     def test_damage_scales_with_speed_and_is_clamped(self):
-        self.assertEqual(damage(90, 1.0, 1.0), (1.0, 30))
-        self.assertEqual(damage(90, 1.0, 1.5), (1.5, 45))
-        self.assertEqual(damage(90, 1.0, 100.0), (2.0, 60))
-        self.assertEqual(damage(90, 100.0, 1.0), (0.5, 15))
-        self.assertEqual(damage(90, 0.0, 0.0)[0], 0.5)
+        self.assertEqual(damage(1.0, 1.0), (1.0, 30))
+        self.assertEqual(damage(1.0, 1.5), (1.5, 45))
+        self.assertEqual(damage(1.0, 100.0), (2.0, 60))
+        self.assertEqual(damage(100.0, 1.0), (0.5, 15))
+        self.assertEqual(damage(0.0, 0.0)[0], 0.5)
 
     def test_seeded_battle_runs_to_a_winner(self):
         def make(seed):

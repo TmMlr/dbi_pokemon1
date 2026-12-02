@@ -125,7 +125,7 @@ function renderMoves(battle) {
   $("#moves").innerHTML = active.moves
     .map(
       (m) =>
-        `<button class="move" style="--type:${typeColors[m.type] || "#888"}" data-move="${m.id}"${battle.winner ? ' data-locked="1" disabled' : ""}><span class="move-name">${escapeHTML(m.name)}</span>${badge(m.type)}<span class="move-op">${escapeHTML(ops[m.type])}</span><span class="fine">Stärke ${m.power}</span></button>`,
+        `<button class="move" style="--type:${typeColors[m.type] || "#888"}" data-move="${m.id}"${battle.winner ? ' data-locked="1" disabled' : ""}><span class="move-name">${escapeHTML(m.name)}</span>${badge(m.type)}<span class="move-op">${escapeHTML(ops[m.type])}</span></button>`,
     )
     .join("");
 }

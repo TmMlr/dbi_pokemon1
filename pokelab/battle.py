@@ -19,6 +19,7 @@ from .stores import MongoStore, PostgresStore, VARIANTS
 SIZE = 1000
 INSERT_BATCH = 10
 TEAM_SIZE = 3
+BASE_DAMAGE = 30
 LOG_LIMIT = 60
 SIDES = ("player", "opponent")
 NAMES = {
@@ -131,10 +132,13 @@ def query_text(operation, variant, target):
     return models.queries()[operation][model.get(variant, "embedded")]
 
 
-def damage(power, own_ms, other_ms):
-    """Return the speed factor (other ÷ own time, clamped to 0.5–2) and the damage."""
+def damage(own_ms, other_ms):
+    """Return the speed factor (other ÷ own time, clamped to 0.5–2) and the damage.
+
+    Only the measurement decides the damage; moves carry no fixed strength.
+    """
     factor = min(2.0, max(0.5, other_ms / max(own_ms, 0.001)))
-    return factor, max(1, round(power * factor / 3))
+    return factor, round(BASE_DAMAGE * factor)
 
 
 def fighter(capture):
@@ -233,7 +237,7 @@ class Battle:
             ms, rows = {}, {}
             for runner in (side, other):
                 ms[runner], rows[runner] = self.execute(runner, operation, target["id"])
-            factor, amount = damage(chosen[side]["power"], ms[side], ms[other])
+            factor, amount = damage(ms[side], ms[other])
             hits.append(
                 {
                     "turn": self.turn,
@@ -241,7 +245,6 @@ class Battle:
                     "attacker": self.active(side)["nickname"],
                     "defender": target["nickname"],
                     "move": chosen[side]["name"],
-                    "power": chosen[side]["power"],
                     "type": chosen[side]["type"],
                     "operation": operation,
                     "label": OPERATIONS[operation]["label"],
