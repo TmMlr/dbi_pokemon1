@@ -35,54 +35,57 @@
       </div>
       <div id="battle-error" class="error-box" role="alert" hidden></div>
 
-      <section class="panel">
-        <form id="setup" class="setup">
-          <label
-            >Deine Datenbank
-            <select id="player-variant" name="player"></select>
-          </label>
-          <label
-            >Gegner
-            <select id="opponent-variant" name="opponent"></select>
-          </label>
-          <button id="start" class="button primary" type="submit">
-            Neuer Kampf
-          </button>
-        </form>
-        <p class="fine">
-          Ein neuer Kampf setzt beide Datensätze zurück und lost je drei Fänge
-          als Team aus. Der Gegner wählt seine Attacken zufällig.
-        </p>
-      </section>
+      <div class="battle-layout">
+        <div class="battle-main">
+          <section class="panel">
+            <form id="setup" class="setup">
+              <label
+                >Deine Datenbank
+                <select id="player-variant" name="player"></select>
+              </label>
+              <label
+                >Gegner
+                <select id="opponent-variant" name="opponent"></select>
+              </label>
+              <button id="start" class="button primary" type="submit">
+                Neuer Kampf
+              </button>
+            </form>
+            <p class="fine">
+              Ein neuer Kampf setzt beide Datensätze zurück und lost je drei
+              Fänge als Team aus. Der Gegner wählt seine Attacken zufällig.
+            </p>
+          </section>
 
-      <div id="arena" class="arena" hidden>
-        <section class="panel side" id="side-player"></section>
-        <section class="panel side" id="side-opponent"></section>
-      </div>
+          <section id="arena" class="stage" hidden>
+            <div class="side" id="side-opponent"></div>
+            <p id="caption" class="caption" aria-live="polite"></p>
+            <div class="side" id="side-player"></div>
+          </section>
 
-      <section id="moves-panel" class="panel" hidden>
-        <div class="panel-head">
-          <h2 id="moves-title">Attacke wählen</h2>
-          <span class="pill" id="turn">Runde 0</span>
+          <section id="moves-panel" class="panel" hidden>
+            <div class="panel-head">
+              <h2 id="moves-title">Attacke wählen</h2>
+              <span class="pill" id="turn">Runde 0</span>
+            </div>
+            <div id="moves" class="moves"></div>
+            <p class="fine">
+              Schaden = 30 × Faktor. Faktor = Zeit der gegnerischen Datenbank ÷
+              Zeit der eigenen für dieselbe Operation, begrenzt auf 0,5–2. Wer
+              den größeren Faktor hat, greift zuerst an. Das Raster unter jedem
+              Kämpfer steht für seinen Datensatz; die Animation zeigt die
+              Operation, ihre Dauer folgt der gemessenen Zeit.
+            </p>
+          </section>
+
+          <section id="log-panel" class="panel" hidden>
+            <div class="panel-head"><h2>Kampfprotokoll</h2></div>
+            <ol id="log" class="log"></ol>
+          </section>
         </div>
-        <div id="moves" class="moves"></div>
-        <p class="fine">
-          Schaden = 30 × Faktor. Faktor = Zeit der gegnerischen Datenbank ÷ Zeit
-          der eigenen für dieselbe Operation, begrenzt auf 0,5–2. Wer den
-          größeren Faktor hat, greift zuerst an. Gemessen wird der Store-Aufruf
-          wie im Pflichtlauf, inklusive Treiber und Umwandlung. Schreibende
-          Operationen setzen den Datensatz danach ungemessen zurück.
-        </p>
-      </section>
 
-      <section id="log-panel" class="panel" hidden>
-        <div class="panel-head"><h2>Kampfprotokoll</h2></div>
-        <ol id="log" class="log"></ol>
-      </section>
-
-      <section class="panel">
-        <div class="panel-head"><h2>Typen und Operationen</h2></div>
-        <div class="table-scroll">
+        <aside class="panel types-side">
+          <div class="panel-head"><h2>Typen und Operationen</h2></div>
           <table class="type-table">
             <thead>
               <tr>
@@ -93,8 +96,8 @@
             </thead>
             <tbody id="types"></tbody>
           </table>
-        </div>
-      </section>
+        </aside>
+      </div>
     </main>
   </body>
 </html>

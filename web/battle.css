@@ -20,51 +20,151 @@
   gap: 4px;
 }
 
-/* Arena: one panel per side with the active Pokémon and its team. */
-.arena {
+/* Main column with the battle, sidebar with the type table. */
+.battle-layout {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 16px;
-  margin-bottom: 16px;
+  align-items: start;
 }
-.arena .panel {
-  margin-bottom: 0;
+.types-side {
+  position: sticky;
+  top: 16px;
+}
+.type-table td {
+  font-size: 0.8rem;
+}
+
+/* Stage: opponent top right, player bottom left, caption between them. */
+.stage {
+  display: grid;
+  gap: 4px;
+  padding: 20px 24px;
+  margin-bottom: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.side {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 24px;
+  align-items: center;
+}
+#side-opponent {
+  justify-content: end;
+}
+#side-player {
+  justify-content: start;
+}
+#side-opponent .fighter {
+  order: 2;
+}
+#side-player .creature {
+  transform: scaleX(-1);
+}
+.fighter {
+  position: relative;
+}
+.fighter::after {
+  content: "";
+  position: absolute;
+  inset: auto 10% -4px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.12);
+  z-index: -1;
+}
+.creature {
+  display: block;
+  width: 150px;
+  height: 150px;
+  animation: idle 2.4s ease-in-out infinite;
+}
+.fighter.lost .creature {
+  opacity: 0.35;
+  animation: none;
+}
+.fighter.lunge {
+  animation: lunge 0.5s;
+}
+#side-opponent .fighter.lunge {
+  animation-name: lunge-back;
+}
+.fighter.hurt {
+  animation: hurt 0.6s;
+}
+@keyframes idle {
+  50% {
+    translate: 0 -4px;
+  }
+}
+@keyframes lunge {
+  40% {
+    translate: 40px -20px;
+  }
+}
+@keyframes lunge-back {
+  40% {
+    translate: -40px 20px;
+  }
+}
+@keyframes hurt {
+  20%,
+  60% {
+    translate: -6px 0;
+    opacity: 0.4;
+  }
+  40%,
+  80% {
+    translate: 6px 0;
+  }
+}
+.status {
+  width: 340px;
+  display: grid;
+  gap: 6px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.status-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.status-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+}
+.status-meta .fine {
+  margin: 0;
+}
+.caption {
+  min-height: 1.6em;
+  margin: 0;
+  text-align: center;
 }
 .side-db {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--muted);
 }
-.fighter {
-  border-left: 4px solid var(--type);
-  padding: 4px 0 4px 12px;
-  display: grid;
-  gap: 4px;
-}
-.fighter.lost {
-  opacity: 0.5;
-}
-.fighter-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.75rem;
-}
-.fighter h3 {
-  margin: 0;
-  font-size: 1.25rem;
-  overflow-wrap: anywhere;
-}
-.fighter .fine {
-  margin: 0;
+.side.done .side-ms {
+  color: var(--ink);
+  font-weight: 600;
 }
 .hp {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -84,28 +184,120 @@
 }
 .team {
   list-style: none;
-  margin: 12px 0 0;
+  margin: 0 0 0 auto;
   padding: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 0.8rem;
+  gap: 4px;
 }
 .team li {
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 99px;
-  color: var(--muted);
-}
-.team li span {
-  font-variant-numeric: tabular-nums;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
 }
 .team li.current {
-  color: var(--ink);
-  border-color: var(--ink);
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
 }
 .team li.fainted {
-  text-decoration: line-through;
+  background: var(--line);
+}
+
+/* Dataset: one cell per ~20 captures. Each op-* class animates the cells it
+   touches; --d is the side's scaled measured time, --i the cell index. */
+.dataset {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 2px;
+}
+.cell {
+  aspect-ratio: 1;
+  border-radius: 2px;
+  background: var(--line);
+  animation-duration: calc(var(--d) / 4);
+  animation-delay: calc(var(--d) * 0.75 * var(--i) / 52);
+  animation-fill-mode: both;
+}
+@keyframes scan {
+  50% {
+    background: #9aaab8;
+  }
+}
+@keyframes hit {
+  to {
+    background: var(--ink);
+  }
+}
+@keyframes project {
+  to {
+    background: var(--ink);
+    scale: 1 0.45;
+  }
+}
+@keyframes rank {
+  to {
+    background: var(--ink);
+    translate: 0 -5px;
+  }
+}
+@keyframes group {
+  to {
+    background: hsl(var(--g) 30% 60%);
+  }
+}
+@keyframes write {
+  50% {
+    scale: 1.5;
+  }
+  to {
+    background: var(--green);
+  }
+}
+@keyframes remove {
+  to {
+    opacity: 0;
+    scale: 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    scale: 0;
+  }
+  to {
+    background: var(--green);
+  }
+}
+.op-find_all .cell,
+.op-find_filter .cell:not(.match),
+.op-find_projection .cell:not(.match),
+.op-find_sorted .cell:not(.match) {
+  animation-name: scan;
+}
+.op-find_filter .match {
+  animation-name: hit;
+}
+.op-find_projection .match {
+  animation-name: project;
+}
+.op-find_sorted .match {
+  animation-name: rank;
+}
+.op-aggregate .cell {
+  animation-name: group;
+}
+.op-update_filter .match,
+.op-update_all .cell {
+  animation-name: write;
+}
+.op-delete_filter .match {
+  animation-name: remove;
+}
+.op-insert .new {
+  animation-name: appear;
+}
+.op-find_id .target {
+  animation: hit calc(var(--d) / 2) both;
 }
 
 /* Move buttons, colored by move type. */
@@ -141,10 +333,18 @@
 .move-op {
   font-size: 0.85rem;
 }
-.move .type-badge,
-.log .type-badge,
-.type-table .type-badge {
-  font-size: 0.75rem;
+.type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.type::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--type);
 }
 
 /* Log: newest turn first, one race per database. */
@@ -213,9 +413,28 @@
     grid-row: 2;
   }
 }
+@media (max-width: 1100px) {
+  .battle-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .types-side {
+    position: static;
+  }
+}
 @media (max-width: 600px) {
   .setup,
-  .arena {
+  .side {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .status {
+    width: auto;
+  }
+  .creature {
+    width: 100px;
+    height: 100px;
+    margin: auto;
+  }
+  #side-opponent .fighter {
+    order: 0;
   }
 }
